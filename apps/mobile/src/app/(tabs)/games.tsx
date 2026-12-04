@@ -1,0 +1,167 @@
+import type { GameRow } from "@chess/sync"
+import { useValue } from "@legendapp/state/react"
+import { useState } from "react"
+import { ActivityIndicator, FlatList, ScrollView, TextInput, View } from "react-native"
+import { GameCard } from "@/components/GameCard"
+import { Sheet } from "@/components/Sheet"
+import { Button, Chip, Screen, Text } from "@/components/ui"
+import { importChessCom } from "@/data/games"
+import { useGames } from "@/data/hooks"
+import { settings$ } from "@/data/settings"
+import { colors, fonts } from "@/theme"
+
+const FILTERS: { id: string; label: string; keep: (game: GameRow) => boolean }[] = [
+  { id: "all", label: "All", keep: () => true },
+  { id: "review", label: "Not reviewed", keep: (game) => game.accuracy === null },
+  { id: "here", label: "Played here", keep: (game) => game.source === "here" },
+  { id: "chesscom", label: "chess.com", keep: (game) => game.source === "chesscom" },
+  { id: "pgn", label: "PGN", keep: (game) => game.source === "pgn" },
+]
+
+export default function Games() {
+  const games = useGames()
+  const [filter, setFilter] = useState("all")
+  const [importing, setImporting] = useState(false)
+  const keep = FILTERS.find((item) => item.id === filter)?.keep ?? (() => true)
+  const shown = games?.filter(keep) ?? []
+
+  return (
+    <Screen style={{ gap: 12 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+        <Text variant="title">Games</Text>
+        <Button
+          small
+          kind="secondary"
+          icon="download"
+          title="Import"
+          onPress={() => setImporting(true)}
+        />
+      </View>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={{ flexGrow: 0 }}
+        contentContainerStyle={{ gap: 8 }}
+      >
+        {FILTERS.map((item) => (
+          <Chip
+            key={item.id}
+            label={item.label}
+            selected={filter === item.id}
+            onPress={() => setFilter(item.id)}
+          />
+        ))}
+      </ScrollView>
+      {games === null ? (
+        <ActivityIndicator color={colors.brass} style={{ marginTop: 40 }} />
+      ) : (
+        <FlatList
+          data={shown}
+          keyExtractor={(game) => game.id}
+          renderItem={({ item }) => <GameCard game={item} />}
+          contentContainerStyle={{ gap: 10, paddingBottom: 24 }}
+          ListEmptyComponent={
+            <View style={{ gap: 12, paddingTop: 24 }}>
+              <Text soft>
+                {games.length
+                  ? "No games here. Try another filter."
+                  : "No games yet. Play Stockfish with the button below, or bring in your chess.com games."}
+              </Text>
+              {games.length ? null : (
+                <Button
+                  title="Import from chess.com"
+                  kind="secondary"
+                  onPress={() => setImporting(true)}
+                />
+              )}
+            </View>
+          }
+        />
+      )}
+      <ImportSheet open={importing} onClose={() => setImporting(false)} />
+    </Screen>
+  )
+}
+
+const RANGES = [
+  { months: 1, label: "This month" },
+  { months: 3, label: "3 months" },
+  { months: 12, label: "A year" },
+  { months: null, label: "Everything" },
+]
+
+function ImportSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const saved = useValue(settings$.chessComUser)
+  const [user, setUser] = useState(saved ?? "")
+  const [months, setMonths] = useState<number | null>(3)
+  const [progress, setProgress] = useState<string | null>(null)
+  const [message, setMessage] = useState<string | null>(null)
+  const busy = progress !== null
+
+  async function run() {
+    setMessage(null)
+    setProgress("Asking chess.com…")
+    try {
+      const { added } = await importChessCom(user, months, setProgress)
+      setMessage(
+        added
+          ? `Added ${added} game${added === 1 ? "" : "s"}.`
+          : "No new games. You’re up to date.",
+      )
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : String(error))
+    } finally {
+      setProgress(null)
+    }
+  }
+
+  return (
+    <Sheet open={open} onClose={() => !busy && onClose()}>
+      <Text variant="heading">Import from chess.com</Text>
+      <Text soft>Your public games, newest first. Games you already have are skipped.</Text>
+      <TextInput
+        value={user}
+        onChangeText={setUser}
+        placeholder="chess.com username"
+        placeholderTextColor={colors.inkDim}
+        autoCapitalize="none"
+        autoCorrect={false}
+        editable={!busy}
+        returnKeyType="go"
+        onSubmitEditing={() => user.trim() && void run()}
+        style={{
+          minHeight: 52,
+          borderRadius: 12,
+          borderWidth: 1,
+          borderColor: colors.lineStrong,
+          backgroundColor: colors.sunk,
+          paddingHorizontal: 14,
+          color: colors.ink,
+          fontFamily: fonts.regular,
+          fontSize: 16,
+        }}
+      />
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        {RANGES.map((range) => (
+          <Chip
+            key={range.label}
+            label={range.label}
+            selected={months === range.months}
+            onPress={() => setMonths(range.months)}
+          />
+        ))}
+      </View>
+      {progress || message ? (
+        <Text variant="small" color={progress ? colors.inkSoft : colors.ink}>
+          {progress ?? message}
+        </Text>
+      ) : null}
+      <Button
+        title={busy ? "Importing…" : "Import"}
+        loading={busy}
+        disabled={!user.trim()}
+        onPress={() => void run()}
+      />
+    </Sheet>
+  )
+}

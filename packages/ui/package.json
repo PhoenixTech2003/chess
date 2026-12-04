@@ -1,0 +1,31 @@
+{
+  "name": "@chess/ui",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./theme.css": "./src/theme.css",
+    "./components.css": "./src/components.css"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@chess/game": "workspace:*",
+    "@ui-sdk/core": "^0.1.0-beta.23",
+    "@ui-sdk/react": "^0.1.0-beta.23",
+    "chess.js": "^1.4.0",
+    "motion": "^14.14.0",
+    "streamdown": "^2.8.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "peerDependencies": {
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  }
+}

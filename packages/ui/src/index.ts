@@ -1,0 +1,5 @@
+export { Board, type BoardProps, pieceName, squareAt } from "./board/Board"
+export { CoachPanel, type CoachPanelProps, type CoachTag } from "./CoachPanel"
+export { Iris, type IrisProps } from "./Iris"
+export { MoveList, type MoveListProps } from "./MoveList"
+export { PlayerCard, type PlayerCardProps } from "./PlayerCard"

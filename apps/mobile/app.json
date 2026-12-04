@@ -1,0 +1,56 @@
+{
+  "expo": {
+    "name": "Chess",
+    "slug": "chess",
+    "scheme": "chess",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#1a2130",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.chess.mobile"
+    },
+    "android": {
+      "package": "app.chess.mobile",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon.png",
+        "backgroundColor": "#1a2130"
+      }
+    },
+    "plugins": [
+      "expo-router",
+      "expo-status-bar",
+      "expo-system-ui",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#1a2130"
+        }
+      ],
+      "expo-font",
+      "expo-asset",
+      "expo-secure-store",
+      "expo-sqlite"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "extra": {
+      "eas": {
+        "projectId": "a6f7858b-6fdc-4aa8-9f71-087500229413"
+      }
+    },
+    "owner": "retr0265",
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/a6f7858b-6fdc-4aa8-9f71-087500229413",
+      "enabled": true,
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
+    },
+    "icon": "./assets/icon.png"
+  }
+}

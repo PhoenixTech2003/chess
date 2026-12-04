@@ -1,0 +1,224 @@
+import {
+  engineSlipped,
+  type IrisMood,
+  type IrisPhase,
+  type MoveRating,
+  moodForPlayerMove,
+  parseUciMove,
+  reviewMove,
+  standingFor,
+  worthComment,
+} from "@chess/game"
+import type { CoachTag } from "@chess/ui"
+import type { Color, Move, Square } from "chess.js"
+import { useEffect, useRef, useState } from "react"
+import type { CoachEvent, IrisVoice } from "../../../shared/api"
+import { IrisSpeaker } from "./iris-speaker"
+
+export type CoachState = {
+  mood: IrisMood
+  tag: CoachTag | null
+  line: string | null
+  /** Waiting for her first word. */
+  pending: boolean
+  /** Her line is still arriving. */
+  streaming: boolean
+  arrow: { from: Square; to: Square } | null
+  mark: { square: Square; rating: MoveRating } | null
+}
+
+const IDLE: CoachState = {
+  mood: "neutral",
+  tag: null,
+  line: null,
+  pending: false,
+  streaming: false,
+  arrow: null,
+  mark: null,
+}
+
+const TAGS: Record<MoveRating, CoachTag | null> = {
+  best: { text: "Great find", tone: "good" },
+  good: null,
+  pointless: { text: "Pointless", tone: "muted" },
+  mistake: { text: "Mistake", tone: "warn" },
+  blunder: { text: "Blunder", tone: "bad" },
+}
+
+/**
+ * Iris follows the game. Stockfish (a separate, full-strength one) rates each move, and the app
+ * turns that into her face, the board drawings and, through Gemma, one line of reaction.
+ * Stockfish's own moves get a word only when it slips, and never an arrow: Iris doesn't hint.
+ */
+export function useCoach(input: {
+  enabled: boolean
+  /** React out loud with a short recorded sound. */
+  voice: boolean
+  voiceName: IrisVoice
+  moves: readonly Move[]
+  player: Color
+  over: boolean
+}): CoachState {
+  const { enabled, voice, voiceName, moves, player, over } = input
+  const [state, setState] = useState<CoachState>(IDLE)
+  // Bumped on take-back and on switching Iris off, so late answers for old moves are dropped.
+  const epoch = useRef(0)
+  const seen = useRef(0)
+  // Each line asked of Gemma gets a number; only the newest one is shown.
+  const speech = useRef(0)
+  // The player's bad moves in a row.
+  const streak = useRef(0)
+
+  useEffect(() => {
+    if (enabled) void window.api.coach.status()
+  }, [enabled])
+
+  const movesRef = useRef(moves)
+  movesRef.current = moves
+  const voiceRef = useRef(voice)
+  voiceRef.current = voice
+  const voiceNameRef = useRef(voiceName)
+  voiceNameRef.current = voiceName
+
+  // Her voice; a new move, or switching her voice or Iris off, cuts it short.
+  const [speaker] = useState(() => new IrisSpeaker())
+  useEffect(() => {
+    if (!enabled || !voice) speaker.hush()
+  }, [enabled, voice, speaker])
+  useEffect(() => () => speaker.hush(), [speaker])
+
+  // Switching Iris on or off starts her fresh: she doesn't comment on moves made while she was off.
+  useEffect(() => {
+    if (!enabled) return
+    epoch.current++
+    seen.current = movesRef.current.length
+    streak.current = 0
+    setState(IDLE)
+  }, [enabled])
+
+  useEffect(() => {
+    if (!enabled) return
+    const count = moves.length
+    if (count < seen.current) {
+      epoch.current++
+      seen.current = count
+      streak.current = 0
+      setState((current) => ({
+        ...current,
+        arrow: null,
+        mark: null,
+        pending: false,
+        streaming: false,
+      }))
+      return
+    }
+    if (count === seen.current || count === 0 || over) {
+      seen.current = count
+      return
+    }
+    seen.current = count
+
+    const move = moves[count - 1]
+    if (!move) return
+    const mine = move.color === player
+    const token = epoch.current
+    const lans = moves.map((m) => m.lan)
+    const live = () => token === epoch.current
+
+    speaker.hush()
+    if (mine) {
+      setState((current) => ({ ...current, mood: "thinking", arrow: null, mark: null }))
+    }
+
+    void (async () => {
+      const [before, after] = await Promise.all([
+        window.api.coach.analyse(lans.slice(0, count - 1)),
+        window.api.coach.analyse(lans),
+      ])
+      if (!live()) return
+      const review = reviewMove({
+        move,
+        best: before.bestMove,
+        before: before.score,
+        after: after.score,
+      })
+      const standing = standingFor(after.score)
+      const facts = { standing, phase: phaseOf(moves) }
+
+      let event: CoachEvent | null = null
+      if (mine) {
+        const mood = moodForPlayerMove(review.rating, move)
+        const wrong =
+          review.rating === "pointless" ||
+          review.rating === "mistake" ||
+          review.rating === "blunder"
+        const best = wrong && before.bestMove ? parseUciMove(before.bestMove) : null
+        const arrow = best ? { from: best.from as Square, to: best.to as Square } : null
+        const marked = wrong || mood === "impressed"
+        const speaks = worthComment(review.rating, mood)
+        streak.current = wrong ? streak.current + 1 : 0
+        setState({
+          mood,
+          tag: speaks ? TAGS[review.rating] : null,
+          line: null,
+          pending: speaks,
+          streaming: false,
+          arrow,
+          mark: marked ? { square: move.to, rating: review.rating } : null,
+        })
+        if (speaks) {
+          event = {
+            mover: "player",
+            rating: review.rating,
+            ...facts,
+            arrow: !!arrow,
+            mark: marked,
+            streak: streak.current,
+          }
+        }
+      } else if (engineSlipped(review)) {
+        setState((current) => ({
+          ...current,
+          mood: "smug",
+          tag: { text: "Stockfish slipped", tone: "good" },
+          line: null,
+          pending: true,
+          streaming: false,
+        }))
+        event = {
+          mover: "engine",
+          rating: review.rating,
+          ...facts,
+          arrow: false,
+          mark: false,
+          streak: 0,
+        }
+      }
+
+      if (!event) return
+      const face: IrisMood =
+        event.mover === "engine" ? "smug" : moodForPlayerMove(review.rating, move)
+      // Her reaction plays the moment the move is rated, while Gemma writes her line.
+      if (voiceRef.current) speaker.react(voiceNameRef.current, face)
+      const asked = ++speech.current
+      const latest = () => live() && asked === speech.current
+      const line = await window.api.coach.speak(event, (text) => {
+        if (latest())
+          setState((current) => ({ ...current, line: text, pending: false, streaming: true }))
+      })
+      if (!latest()) return
+      setState((current) => ({ ...current, line, pending: false, streaming: false }))
+    })().catch(() => {
+      if (live()) setState((current) => ({ ...current, pending: false, streaming: false }))
+    })
+  }, [enabled, moves, player, over, speaker])
+
+  return enabled ? state : { ...IDLE, mood: "asleep" }
+}
+
+/** Early on is the opening; once most pieces (not pawns) are gone it's the endgame. */
+function phaseOf(moves: readonly Move[]): IrisPhase {
+  if (moves.length < 20) return "opening"
+  const taken = moves.filter((move) => move.captured && move.captured !== "p").length
+  return taken >= 8 ? "endgame" : "middlegame"
+}

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>Chess</title>
+  <rect width="512" height="512" rx="112" fill="#1a2130"/>
+  <rect x="112" y="112" width="144" height="144" fill="#d4a84b"/>
+  <rect x="256" y="256" width="144" height="144" fill="#d4a84b"/>
+  <rect x="256" y="112" width="144" height="144" fill="#34405a"/>
+  <rect x="112" y="256" width="144" height="144" fill="#34405a"/>
+</svg>

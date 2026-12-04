@@ -1,0 +1,4 @@
+# Hoisted, not isolated: with isolated installs, the Expo modules' peer cycles leave several copies of
+# each native module, which expo-doctor rejects and Metro would bundle twice.
+[install]
+linker = "hoisted"

@@ -1,0 +1,218 @@
+@import "streamdown/styles.css";
+
+/* Board colour schemes, picked with data-board-theme on any ancestor. */
+:root,
+[data-board-theme="steel"] {
+  --sq-light: #c9d0db;
+  --sq-dark: #6b7b98;
+  --sq-light-last: #e2cb8b;
+  --sq-dark-last: #b0965a;
+  --coord-on-light: #3a4763;
+  --coord-on-dark: #e6eaf1;
+}
+[data-board-theme="walnut"] {
+  --sq-light: #e6cfa6;
+  --sq-dark: #9a6b45;
+  --sq-light-last: #f0d77e;
+  --sq-dark-last: #b98d3f;
+  --coord-on-light: #5c3d22;
+  --coord-on-dark: #fbf1df;
+}
+[data-board-theme="moss"] {
+  --sq-light: #d8ddc4;
+  --sq-dark: #6f8560;
+  --sq-light-last: #e6d88a;
+  --sq-dark-last: #a39a4e;
+  --coord-on-light: #3c4a33;
+  --coord-on-dark: #f0f3e6;
+}
+[data-board-theme="graphite"] {
+  --sq-light: #c3c6cb;
+  --sq-dark: #575c66;
+  --sq-light-last: #ddca8d;
+  --sq-dark-last: #9e8a52;
+  --coord-on-light: #33363d;
+  --coord-on-dark: #eceef1;
+}
+
+[data-slot="chessboard"] {
+  container-type: inline-size;
+  display: grid;
+  grid-template-rows: repeat(8, minmax(0, 1fr));
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 6px;
+  overflow: hidden;
+  box-shadow:
+    0 0 0 1px #2e3950,
+    0 28px 70px rgb(5 8 14 / 0.55);
+  user-select: none;
+}
+
+[data-slot="chessboard-row"] {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+}
+
+[data-slot="chessboard-square"] {
+  position: relative;
+  display: grid;
+  place-items: center;
+  background: var(--sq-light);
+  outline: none;
+}
+[data-slot="chessboard-square"][data-tone="dark"] {
+  background: var(--sq-dark);
+}
+[data-slot="chessboard-square"][data-last] {
+  background: var(--sq-light-last);
+}
+[data-slot="chessboard-square"][data-tone="dark"][data-last] {
+  background: var(--sq-dark-last);
+}
+[data-slot="chessboard-square"][data-selected] {
+  background: #eac766;
+}
+[data-slot="chessboard-square"][data-tone="dark"][data-selected] {
+  background: #c9a443;
+}
+[data-slot="chessboard-square"][data-check] {
+  background-image: radial-gradient(
+    circle,
+    rgb(227 106 92 / 0.95) 0%,
+    rgb(227 106 92 / 0.55) 45%,
+    rgb(227 106 92 / 0) 72%
+  );
+}
+[data-slot="chessboard-square"]:focus-visible {
+  box-shadow:
+    inset 0 0 0 3px #d4a84b,
+    inset 0 0 0 5px #1a2130;
+  z-index: 1;
+}
+[data-slot="chessboard-square"][data-target]::after {
+  content: "";
+  width: 28%;
+  height: 28%;
+  border-radius: 50%;
+  background: rgb(20 26 36 / 0.3);
+  pointer-events: none;
+}
+[data-slot="chessboard-square"][data-capture]::after {
+  content: "";
+  position: absolute;
+  inset: 4%;
+  border-radius: 50%;
+  border: 0.75cqi solid rgb(20 26 36 / 0.3);
+  pointer-events: none;
+}
+
+/* Pieces sit in their own layer over the squares and slide by transform, one square = 100%. */
+[data-slot="chessboard-pieces"] {
+  position: absolute;
+  inset: 0;
+  container-type: inline-size;
+  pointer-events: none;
+}
+[data-slot="chessboard-piece"] {
+  grid-area: 1 / 1;
+  font-family: "Noto Sans Symbols 2", serif;
+  font-size: 9.6cqi;
+  line-height: 1;
+  color: #141a24;
+  text-shadow: 0 2px 3px rgb(10 14 22 / 0.35);
+  touch-action: none;
+}
+[data-slot="chessboard-pieces"] > [data-slot="chessboard-piece"] {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 12.5%;
+  height: 12.5%;
+  display: grid;
+  place-items: center;
+  user-select: none;
+}
+[data-slot="chessboard-pieces"] > [data-slot="chessboard-piece"][data-draggable] {
+  pointer-events: auto;
+  cursor: grab;
+}
+[data-slot="chessboard-piece"][data-color="w"] {
+  color: #f8f6f1;
+  -webkit-text-stroke: 0.02em #141a24;
+}
+
+[data-slot="chessboard-rank"],
+[data-slot="chessboard-file"] {
+  position: absolute;
+  font-size: max(10px, 1.6cqi);
+  font-weight: 650;
+  color: var(--coord-on-light);
+  pointer-events: none;
+}
+[data-slot="chessboard-rank"] {
+  left: 0.7cqi;
+  top: 0.5cqi;
+}
+[data-slot="chessboard-file"] {
+  right: 0.7cqi;
+  bottom: 0.4cqi;
+}
+[data-tone="dark"] > [data-slot="chessboard-rank"],
+[data-tone="dark"] > [data-slot="chessboard-file"] {
+  color: var(--coord-on-dark);
+}
+
+/* Iris idles: she breathes, her hair sways and she blinks. Her mood changes are transitions set
+   on the shapes themselves. */
+@keyframes iris-breathe {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-1.6px);
+  }
+}
+@keyframes iris-sway {
+  0%,
+  100% {
+    transform: rotate(-1.4deg);
+  }
+  50% {
+    transform: rotate(1.4deg);
+  }
+}
+@keyframes iris-blink {
+  0%,
+  93%,
+  100% {
+    transform: scaleY(0);
+  }
+  96% {
+    transform: scaleY(1);
+  }
+}
+[data-iris="breathe"] {
+  animation: iris-breathe 3.8s ease-in-out infinite;
+}
+[data-iris="sway"] {
+  transform-origin: 100px 30px;
+  animation: iris-sway 5.5s ease-in-out infinite;
+}
+[data-iris="blink"] {
+  transform-box: fill-box;
+  transform-origin: 50% 0;
+  transform: scaleY(0);
+  animation: iris-blink 4.6s infinite;
+}
+/* Her mood transitions are inline styles, so only !important can switch them off. */
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="iris"] *,
+  [data-sd-animate] {
+    /* biome-ignore lint/complexity/noImportantStyles: overrides inline animation */
+    animation: none !important;
+    /* biome-ignore lint/complexity/noImportantStyles: overrides inline transitions */
+    transition: none !important;
+  }
+}

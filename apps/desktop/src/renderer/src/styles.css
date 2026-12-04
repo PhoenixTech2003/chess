@@ -1,0 +1,48 @@
+@layer ui-sdk;
+
+@import "@fontsource-variable/archivo/wdth.css";
+@import "@fontsource/noto-sans-symbols-2/index.css";
+@import "tailwindcss";
+@import "@chess/ui/theme.css";
+@import "@chess/ui/components.css";
+
+@source "../../../../../packages/ui/src";
+@source "../../../../../packages/ui/node_modules/streamdown/dist";
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
+  body {
+    margin: 0;
+    background: var(--color-ground);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-brass);
+    outline-offset: 3px;
+  }
+}
+
+/* Popups ui-sdk opens: dialogs and selects animate on its starting/ending attributes. */
+@layer components {
+  .popup {
+    transition:
+      opacity 150ms,
+      scale 150ms;
+    &[data-starting-style],
+    &[data-ending-style] {
+      opacity: 0;
+      scale: 0.97;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .popup {
+      transition: none;
+    }
+  }
+}

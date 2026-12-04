@@ -1,0 +1,21 @@
+{
+  "name": "@chess/backend",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./api": "./convex/_generated/api.js",
+    "./model": "./convex/model.ts"
+  },
+  "scripts": {
+    "dev": "convex dev",
+    "typecheck": "tsc --noEmit -p convex/tsconfig.json"
+  },
+  "dependencies": {
+    "@convex-dev/workos-authkit": "^0.3.0",
+    "@workos-inc/node": "~10.14.0",
+    "convex": "^1.51.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11"
+  }
+}

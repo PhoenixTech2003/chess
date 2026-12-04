@@ -1,0 +1,25 @@
+/* Tailwind v4 theme: import after `@import "tailwindcss"`. */
+@theme {
+  --font-sans: "Archivo Variable", system-ui, sans-serif;
+  --font-pieces: "Noto Sans Symbols 2", serif;
+
+  --color-ground: #1a2130;
+  --color-panel: #222b3d;
+  --color-well: #1f2738;
+  --color-sunk: #141a24;
+  --color-line: #2b3448;
+  --color-line-strong: #34405a;
+  --color-hover: #2b3549;
+  --color-ink: #e8ebf1;
+  --color-ink-soft: #c3cad7;
+  --color-ink-muted: #b6bfce;
+  --color-ink-faint: #9aa5b8;
+  --color-ink-dim: #7f8ba2;
+  --color-brass: #d4a84b;
+  --color-brass-hi: #e3bc66;
+  --color-on-brass: #1a2130;
+  --color-on-brass-muted: #3b3220;
+  --color-danger: #f0a097;
+  --color-danger-line: #5a3a3a;
+  --color-ok: #9ed3b4;
+}
