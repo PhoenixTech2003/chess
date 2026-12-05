@@ -47,7 +47,7 @@ export const webTransport: OpenTransport = (handlers) => {
 
 async function engineSource() {
   const [js, wasm] = await Asset.loadAsync([
-    require("../../assets/engine/stockfish.txt"),
+    require("../../assets/engine/stockfish-js.txt"),
     require("../../assets/engine/stockfish.wasm"),
   ])
   if (!js?.localUri || !wasm?.localUri) throw new Error("Stockfish's files are missing")

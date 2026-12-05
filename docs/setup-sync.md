@@ -91,11 +91,7 @@ Repeat steps 2–3 in WorkOS's **Production** environment against a production d
 
 The project is `@retr0265/chess` on Expo. Builds and updates read `EXPO_PUBLIC_CONVEX_URL` from
 the EAS environment of the same name (`preview` and `production` point at production Convex,
-`development` at dev). The repo has no git commits yet, so run EAS from `apps/mobile` with:
-
-```sh
-export EAS_NO_VCS=1 EAS_PROJECT_ROOT="$(git rev-parse --show-toplevel)"
-```
+`development` at dev). Run EAS from `apps/mobile`; it builds what's committed in git.
 
 - New build (needed when native code or `app.json` changes):
   `bunx eas-cli build --platform android --profile preview`
