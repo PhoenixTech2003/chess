@@ -8,8 +8,8 @@ import {
 import type { GameRow } from "@chess/sync"
 import { useValue } from "@legendapp/state/react"
 import { router } from "expo-router"
-import { useMemo } from "react"
-import { Pressable, ScrollView, useWindowDimensions, View } from "react-native"
+import { useMemo, useState } from "react"
+import { Pressable, useWindowDimensions, View } from "react-native"
 import Svg, { Rect } from "react-native-svg"
 import { Icon } from "@/components/Icon"
 import { Iris } from "@/components/Iris"
@@ -38,7 +38,12 @@ export default function Home() {
   const recent = games?.slice(0, 3) ?? []
   const unreviewed = games?.filter((game) => game.accuracy === null).length ?? 0
   const greeting = irisGreeting(streaks.games, stats, mistakes.length)
-  const thumb = Math.floor((Math.min(width, 520) - 40 - 24) / 3)
+  // The recent games' boards fill the row's width, unless the screen is too short for that.
+  const [room, setRoom] = useState(0)
+  const thumb = Math.max(
+    48,
+    Math.floor(Math.min((Math.min(width, 520) - 40 - 24) / 3, room ? room - 34 - 50 : Infinity)),
+  )
 
   function quickGame() {
     router.push({
@@ -50,21 +55,21 @@ export default function Home() {
   return (
     <Screen style={{ gap: 0 }}>
       <Wordmark />
-      <ScrollView
-        contentContainerStyle={{ gap: 22, paddingTop: 18, paddingBottom: 28 }}
-        showsVerticalScrollIndicator={false}
-      >
-        <View style={{ flexDirection: "row", gap: 14, alignItems: "flex-start" }}>
-          <Iris mood={greeting.mood} size={72} />
+      {/* One screen, no scrolling: everything above keeps its size and the recent games take
+          whatever height is left. */}
+      <View style={{ flex: 1, gap: 16, paddingTop: 14, paddingBottom: 12 }}>
+        <View style={{ flexDirection: "row", gap: 14, alignItems: "center" }}>
+          <Iris mood={greeting.mood} size={60} />
           <Text
             accessibilityLiveRegion="polite"
-            style={{ flex: 1, fontFamily: fonts.medium, fontSize: 20, lineHeight: 26 }}
+            numberOfLines={3}
+            style={{ flex: 1, fontFamily: fonts.medium, fontSize: 18, lineHeight: 24 }}
           >
             {greeting.line}
           </Text>
         </View>
 
-        <View style={{ gap: 14 }}>
+        <View style={{ gap: 10 }}>
           <StreakRow title="Games" streak={streaks.games} empty="Play a game to start one" />
           <StreakRow title="Puzzles" streak={streaks.puzzles} empty="Solve one to start one" />
         </View>
@@ -77,8 +82,8 @@ export default function Home() {
           onPress={quickGame}
           style={({ pressed }) => ({
             backgroundColor: pressed ? colors.brassHi : colors.brass,
-            borderRadius: 22,
-            paddingVertical: 18,
+            borderRadius: 20,
+            paddingVertical: 14,
             paddingHorizontal: 20,
             flexDirection: "row",
             alignItems: "center",
@@ -96,7 +101,10 @@ export default function Home() {
           <Icon name="forward" size={26} color={colors.onBrass} />
         </Pressable>
 
-        <View style={{ gap: 12 }}>
+        <View
+          style={{ flex: 1, gap: 10, minHeight: 0 }}
+          onLayout={(event) => setRoom(event.nativeEvent.layout.height)}
+        >
           <View
             style={{
               flexDirection: "row",
@@ -123,7 +131,7 @@ export default function Home() {
               accessibilityLabel="Loading your games"
             >
               {[0, 1, 2].map((i) => (
-                <View key={i} style={{ gap: 8 }}>
+                <View key={i} style={{ gap: 6 }}>
                   <Skeleton width={thumb} height={thumb} radius={Math.max(6, thumb / 14)} />
                   <Skeleton width={thumb * 0.7} height={12} />
                   <Skeleton width={thumb * 0.5} height={12} />
@@ -142,12 +150,12 @@ export default function Home() {
             </Text>
           )}
         </View>
-      </ScrollView>
+      </View>
     </Screen>
   )
 }
 
-/** The app's mark and name, as on desktop; it stays put while the page scrolls under it. */
+/** The app's mark and name, as on desktop. */
 function Wordmark() {
   return (
     <View
@@ -235,9 +243,9 @@ function StreakRow({
           <View key={i} style={{ alignItems: "center", gap: 4 }}>
             <View
               style={{
-                width: 26,
-                height: 26,
-                borderRadius: 13,
+                width: 24,
+                height: 24,
+                borderRadius: 12,
                 backgroundColor: day.done ? colors.brass : "transparent",
                 borderWidth: day.done ? 0 : 1.5,
                 borderColor: day.today ? colors.brass : colors.lineStrong,
@@ -270,28 +278,28 @@ function PuzzleCard({ mistakes, fen }: { mistakes: number; fen: string | undefin
       onPress={() => router.push({ pathname: "/puzzles/[kind]", params: { kind } })}
       style={({ pressed }) => ({
         backgroundColor: pressed ? colors.hover : colors.panel,
-        borderRadius: 22,
-        padding: 14,
+        borderRadius: 20,
+        padding: 12,
         flexDirection: "row",
         alignItems: "center",
-        gap: 16,
+        gap: 14,
       })}
     >
-      {fen ? <MiniBoard fen={fen} size={116} label="A position from one of your games" /> : null}
-      <View style={{ flex: 1, gap: 6, paddingVertical: fen ? 0 : 4 }}>
-        <Text style={{ fontFamily: fonts.bold, fontSize: 18, lineHeight: 23 }}>
+      {fen ? <MiniBoard fen={fen} size={92} label="A position from one of your games" /> : null}
+      <View style={{ flex: 1, gap: 4, paddingVertical: fen ? 0 : 4 }}>
+        <Text style={{ fontFamily: fonts.bold, fontSize: 17, lineHeight: 22 }}>
           {mistakes ? "Fix your mistakes" : "Today’s puzzles"}
         </Text>
-        <Text variant="small" color={colors.inkSoft}>
+        <Text variant="small" color={colors.inkSoft} numberOfLines={2}>
           {mistakes
             ? `${mistakes} positions from your games where there was something better.`
             : "They keep coming. Swipe up for the next one."}
         </Text>
         <View
           style={{
-            marginTop: 4,
+            marginTop: 2,
             alignSelf: "flex-start",
-            minHeight: 40,
+            minHeight: 36,
             paddingHorizontal: 16,
             borderRadius: 20,
             borderWidth: 1.5,
