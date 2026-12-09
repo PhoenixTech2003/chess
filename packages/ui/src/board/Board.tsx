@@ -2,7 +2,7 @@ import { type MoveRating, RATING_MARK, type TrackedPiece } from "@chess/game"
 import type { GridCell } from "@ui-sdk/core"
 import { createParts } from "@ui-sdk/react/primitive"
 import type { Color, PieceSymbol, Square } from "chess.js"
-import { AnimatePresence, motion, type PanInfo } from "motion/react"
+import { AnimatePresence, motion, type PanInfo, useAnimate } from "motion/react"
 import { useMemo, useRef } from "react"
 import { chessboard } from "./chessboard"
 
@@ -85,7 +85,9 @@ export function Board({
       .elementsFromPoint(info.point.x - window.scrollX, info.point.y - window.scrollY)
       .find((el) => el instanceof HTMLElement && el.dataset.square)
     const to = (hit as HTMLElement | undefined)?.dataset.square as Square | undefined
-    if (to && to !== from) onPieceDrop?.(from, to)
+    // A press that wobbled into a drag but stayed on its square is a click.
+    if (to === from) onSquarePress?.(from)
+    else if (to) onPieceDrop?.(from, to)
   }
 
   return (
@@ -177,26 +179,33 @@ function Piece({
   onDrop: (info: PanInfo) => void
 }) {
   const [col, row] = cellOf(piece.square, orientation)
+  const cell = { x: `${col * 100}%`, y: `${row * 100}%` }
   const dragged = useRef(false)
+  const [scope, animate] = useAnimate<HTMLSpanElement>()
   return (
     <motion.span
+      ref={scope}
       aria-hidden="true"
       data-slot="chessboard-piece"
       data-color={piece.color}
       data-draggable={draggable ? "" : undefined}
       initial={false}
-      animate={{ x: `${col * 100}%`, y: `${row * 100}%`, opacity: 1, scale: 1 }}
+      animate={{ ...cell, opacity: 1, scale: 1 }}
       exit={{ opacity: 0, scale: 0.6, transition: { duration: 0.18 } }}
       transition={instant ? { duration: 0 } : SLIDE}
       drag={draggable}
-      dragSnapToOrigin
       dragMomentum={false}
       dragElastic={0}
       whileDrag={{ scale: 1.12, zIndex: 20, cursor: "grabbing" }}
       onDragStart={() => {
         dragged.current = true
       }}
-      onDragEnd={(_event, info) => onDrop(info)}
+      // Back to its square; a legal drop then moves it on. (dragSnapToOrigin would send it to
+      // transform 0,0: the top-left square, since pieces are placed by transform.)
+      onDragEnd={(_event, info) => {
+        void animate(scope.current, cell, SLIDE)
+        onDrop(info)
+      }}
       onClick={() => {
         if (!dragged.current) onPress()
         dragged.current = false
