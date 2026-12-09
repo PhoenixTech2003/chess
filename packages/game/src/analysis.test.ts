@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { Chess } from "chess.js"
 import {
   buildReview,
+  gameAccuracy,
   moveAccuracy,
   openingFromUrl,
   openingName,
@@ -19,6 +20,14 @@ describe("accuracy", () => {
     expect(moveAccuracy(60, 60)).toBeCloseTo(100, 0)
     expect(moveAccuracy(60, 70)).toBeCloseTo(100, 0)
     expect(moveAccuracy(90, 10)).toBeLessThan(1)
+  })
+  test("one big mistake costs more than a plain average would", () => {
+    // White keeps 55% for 20 moves, then its 21st drops it to 20%; Black never loses anything.
+    const win = [...Array.from({ length: 41 }, () => 55), 20]
+    const { w, b } = gameAccuracy(win)
+    const plain = (20 * 100 + moveAccuracy(55, 20)) / 21
+    expect(w).toBeLessThan(plain - 10)
+    expect(b).toBe(100)
   })
 })
 

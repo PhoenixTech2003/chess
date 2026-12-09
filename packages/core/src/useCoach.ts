@@ -1,7 +1,9 @@
+import type { CoachTag, IrisEvent, Score } from "@chess/game"
 import {
   engineSlipped,
   type IrisMood,
   type IrisPhase,
+  irisBoard,
   type MoveRating,
   moodForPlayerMove,
   parseUciMove,
@@ -9,11 +11,20 @@ import {
   standingFor,
   worthComment,
 } from "@chess/game"
-import type { CoachTag } from "@chess/ui"
 import type { Color, Move, Square } from "chess.js"
 import { useEffect, useRef, useState } from "react"
-import type { CoachEvent, IrisVoice } from "../../../shared/api"
-import { IrisSpeaker } from "./iris-speaker"
+
+/** What Iris needs from the app: Stockfish's verdicts and Gemma's lines. */
+export type CoachApi = {
+  /** Starts the language model if needed and reports whether it answers. */
+  status(): Promise<boolean>
+  analyse(moves: readonly string[]): Promise<{ bestMove: string | null; score: Score }>
+  /** Streams a line: `onText` gets what may be shown so far; resolves with the final line. */
+  speak(event: IrisEvent, onText: (text: string) => void): Promise<string>
+}
+
+/** Her recorded reactions, where the app can play them. */
+export type CoachVoice = { react(mood: IrisMood): void; hush(): void }
 
 export type CoachState = {
   mood: IrisMood
@@ -52,14 +63,14 @@ const TAGS: Record<MoveRating, CoachTag | null> = {
  */
 export function useCoach(input: {
   enabled: boolean
-  /** React out loud with a short recorded sound. */
-  voice: boolean
-  voiceName: IrisVoice
+  api: CoachApi
+  /** Reacts out loud with a short recorded sound, or null to stay quiet. */
+  voice: CoachVoice | null
   moves: readonly Move[]
   player: Color
   over: boolean
 }): CoachState {
-  const { enabled, voice, voiceName, moves, player, over } = input
+  const { enabled, api, voice, moves, player, over } = input
   const [state, setState] = useState<CoachState>(IDLE)
   // Bumped on take-back and on switching Iris off, so late answers for old moves are dropped.
   const epoch = useRef(0)
@@ -70,22 +81,21 @@ export function useCoach(input: {
   const streak = useRef(0)
 
   useEffect(() => {
-    if (enabled) void window.api.coach.status()
-  }, [enabled])
+    if (enabled) void api.status()
+  }, [enabled, api])
 
   const movesRef = useRef(moves)
   movesRef.current = moves
-  const voiceRef = useRef(voice)
-  voiceRef.current = voice
-  const voiceNameRef = useRef(voiceName)
-  voiceNameRef.current = voiceName
+  const apiRef = useRef(api)
+  apiRef.current = api
 
   // Her voice; a new move, or switching her voice or Iris off, cuts it short.
-  const [speaker] = useState(() => new IrisSpeaker())
+  const voiceRef = useRef(voice)
   useEffect(() => {
-    if (!enabled || !voice) speaker.hush()
-  }, [enabled, voice, speaker])
-  useEffect(() => () => speaker.hush(), [speaker])
+    if (voiceRef.current !== voice || !enabled) voiceRef.current?.hush()
+    voiceRef.current = voice
+  }, [enabled, voice])
+  useEffect(() => () => voiceRef.current?.hush(), [])
 
   // Switching Iris on or off starts her fresh: she doesn't comment on moves made while she was off.
   useEffect(() => {
@@ -125,15 +135,15 @@ export function useCoach(input: {
     const lans = moves.map((m) => m.lan)
     const live = () => token === epoch.current
 
-    speaker.hush()
+    voiceRef.current?.hush()
     if (mine) {
       setState((current) => ({ ...current, mood: "thinking", arrow: null, mark: null }))
     }
 
     void (async () => {
       const [before, after] = await Promise.all([
-        window.api.coach.analyse(lans.slice(0, count - 1)),
-        window.api.coach.analyse(lans),
+        apiRef.current.analyse(lans.slice(0, count - 1)),
+        apiRef.current.analyse(lans),
       ])
       if (!live()) return
       const review = reviewMove({
@@ -145,7 +155,7 @@ export function useCoach(input: {
       const standing = standingFor(after.score)
       const facts = { standing, phase: phaseOf(moves) }
 
-      let event: CoachEvent | null = null
+      let event: IrisEvent | null = null
       if (mine) {
         const mood = moodForPlayerMove(review.rating, move)
         const wrong =
@@ -174,13 +184,18 @@ export function useCoach(input: {
             arrow: !!arrow,
             mark: marked,
             streak: streak.current,
+            board: irisBoard({
+              move,
+              best: arrow ? before.bestMove : null,
+              reply: after.bestMove,
+            }),
           }
         }
       } else if (engineSlipped(review)) {
         setState((current) => ({
           ...current,
           mood: "smug",
-          tag: { text: "Stockfish slipped", tone: "good" },
+          tag: { text: "They slipped", tone: "good" },
           line: null,
           pending: true,
           streaming: false,
@@ -192,6 +207,8 @@ export function useCoach(input: {
           arrow: false,
           mark: false,
           streak: 0,
+          // Only their move: the best answer to it would be a hint.
+          board: irisBoard({ move }),
         }
       }
 
@@ -199,10 +216,10 @@ export function useCoach(input: {
       const face: IrisMood =
         event.mover === "engine" ? "smug" : moodForPlayerMove(review.rating, move)
       // Her reaction plays the moment the move is rated, while Gemma writes her line.
-      if (voiceRef.current) speaker.react(voiceNameRef.current, face)
+      voiceRef.current?.react(face)
       const asked = ++speech.current
       const latest = () => live() && asked === speech.current
-      const line = await window.api.coach.speak(event, (text) => {
+      const line = await apiRef.current.speak(event, (text) => {
         if (latest())
           setState((current) => ({ ...current, line: text, pending: false, streaming: true }))
       })
@@ -211,7 +228,7 @@ export function useCoach(input: {
     })().catch(() => {
       if (live()) setState((current) => ({ ...current, pending: false, streaming: false }))
     })
-  }, [enabled, moves, player, over, speaker])
+  }, [enabled, moves, player, over])
 
   return enabled ? state : { ...IDLE, mood: "asleep" }
 }

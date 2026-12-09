@@ -6,9 +6,16 @@ import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch"
 import { useEffect, useState } from "react"
-import type { BoardTheme, CoachModel, EngineStatus, IrisVoice, Settings } from "../../../shared/api"
+import type {
+  BoardTheme,
+  CoachModel,
+  DeepseekKeyStatus,
+  EngineStatus,
+  IrisVoice,
+  Settings,
+} from "../../../shared/api"
 import { AccountSection } from "../components/Account"
-import { Wordmark } from "../components/AppHeader"
+import { Rail } from "../components/AppHeader"
 import { secondaryButton } from "../components/styles"
 import { useSettings } from "../settings"
 
@@ -84,7 +91,8 @@ export function SettingsScreen() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="flex min-h-screen flex-col pl-22">
+      <Rail current="settings" />
       <header className="flex flex-wrap items-center gap-4 border-b border-line px-10 py-3.5">
         <Button
           onClick={() => router.history.back()}
@@ -106,9 +114,6 @@ export function SettingsScreen() {
           Back
         </Button>
         <h1 className="m-0 text-[22px] font-[750] [font-stretch:125%]">Settings</h1>
-        <div className="ml-auto">
-          <Wordmark />
-        </div>
       </header>
 
       <main className="flex w-full max-w-[820px] flex-col gap-12 px-10 pt-10 pb-16">
@@ -302,6 +307,7 @@ export function SettingsScreen() {
               onChange={(value) => update({ coachVoiceName: value as IrisVoice })}
             />
           </div>
+          <DeepseekKeyField />
           <label className="flex min-h-16 cursor-pointer items-center justify-between gap-6 rounded-xl border border-line bg-well px-[18px] py-2.5">
             <span className="flex flex-col gap-0.5">
               <span className="text-base font-semibold">React out loud</span>
@@ -378,6 +384,62 @@ export function SettingSelect({
           ))}
         </SelectContent>
       </Select>
+    </Field>
+  )
+}
+
+/** The DeepSeek key: typed once, saved encrypted, never shown again. */
+function DeepseekKeyField() {
+  const [status, setStatus] = useState<DeepseekKeyStatus | null>(null)
+  const [draft, setDraft] = useState("")
+  useEffect(() => {
+    void window.api.coach.deepseekKey().then(setStatus)
+  }, [])
+
+  async function save(key: string | null) {
+    setStatus(await window.api.coach.setDeepseekKey(key))
+    setDraft("")
+  }
+
+  return (
+    <Field className={fieldClass}>
+      <FieldLabel className={labelClass}>DeepSeek API key</FieldLabel>
+      {status?.saved ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-[15px] text-ok">Key saved</span>
+          <Button className={secondaryButton} onClick={() => save(null)}>
+            Remove key
+          </Button>
+        </div>
+      ) : (
+        <form
+          className="flex flex-wrap gap-2"
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (draft.trim()) void save(draft)
+          }}
+        >
+          <Input
+            type="password"
+            value={draft}
+            placeholder="sk-…"
+            onChange={(event) => setDraft(event.currentTarget.value)}
+            spellCheck={false}
+            autoComplete="off"
+            className={`${controlClass} flex-[1_1_320px] font-[inherit]`}
+          />
+          <Button type="submit" className={secondaryButton} disabled={!draft.trim()}>
+            Save key
+          </Button>
+        </form>
+      )}
+      <FieldDescription className="text-sm text-ink-faint">
+        With a key, Iris talks through DeepSeek: she sees the actual moves and says more. If it
+        doesn’t answer, she falls back to Gemma.{" "}
+        {status && !status.encrypted
+          ? "No system keychain was found, so the key is saved unencrypted on this computer."
+          : "The key is encrypted with your system keychain and only sent to DeepSeek."}
+      </FieldDescription>
     </Field>
   )
 }

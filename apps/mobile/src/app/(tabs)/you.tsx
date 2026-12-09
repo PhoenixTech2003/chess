@@ -1,14 +1,17 @@
+import { BOARD_THEME_NAMES, BOARD_THEMES, type BoardTheme } from "@chess/game"
 import { errorText } from "@chess/sync"
 import { useValue } from "@legendapp/state/react"
 import { router } from "expo-router"
 import { useState } from "react"
-import { Alert, ScrollView, Switch, View } from "react-native"
+import { Alert, Pressable, ScrollView, Switch, TextInput, View } from "react-native"
 import { Iris } from "@/components/Iris"
 import { Button, Card, Chip, Screen, SyncBadge, Text } from "@/components/ui"
-import { useAuth, useSyncStatus } from "@/data/hooks"
+import { deepseekKeySaved$, setDeepseekKey } from "@/data/coach"
+import { resultFor } from "@/data/games"
+import { useAuth, useGames, useStreaks, useSyncStatus } from "@/data/hooks"
 import { auth } from "@/data/library"
 import { settings$ } from "@/data/settings"
-import { colors } from "@/theme"
+import { colors, fonts } from "@/theme"
 
 export default function You() {
   const state = useAuth()
@@ -16,6 +19,7 @@ export default function You() {
   const pace = useValue(settings$.pace)
   const haptics = useValue(settings$.haptics)
   const showTargets = useValue(settings$.showTargets)
+  const coach = useValue(settings$.coach) !== false
   const [deleting, setDeleting] = useState(false)
 
   function deleteAccount() {
@@ -48,7 +52,7 @@ export default function You() {
         contentContainerStyle={{ gap: 18, paddingBottom: 24 }}
         showsVerticalScrollIndicator={false}
       >
-        <Text variant="title">You</Text>
+        <Profile />
 
         <Card>
           <Text variant="heading">Account and sync</Text>
@@ -93,6 +97,21 @@ export default function You() {
           ) : (
             <Button title="Sign in to sync" icon="cloud" onPress={() => router.push("/sign-in")} />
           )}
+        </Card>
+
+        <Card>
+          <Text variant="heading">Iris</Text>
+          <Toggle
+            label="Watch my games and react"
+            value={coach}
+            onChange={(value) => settings$.coach.set(value)}
+          />
+          <DeepseekKey />
+        </Card>
+
+        <Card>
+          <Text variant="heading">Board</Text>
+          <BoardThemes />
         </Card>
 
         <Card>
@@ -161,6 +180,166 @@ function Toggle({
         trackColor={{ true: colors.brass, false: colors.lineStrong }}
         thumbColor={colors.ink}
       />
+    </View>
+  )
+}
+
+/** The board themes as small boards to tap, the same four as on desktop. */
+function BoardThemes() {
+  const chosen = useValue(settings$.boardTheme) ?? "steel"
+  return (
+    <View style={{ flexDirection: "row", gap: 10 }}>
+      {(Object.keys(BOARD_THEMES) as BoardTheme[]).map((theme) => {
+        const c = BOARD_THEMES[theme]
+        const on = theme === chosen
+        return (
+          <Pressable
+            key={theme}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: on }}
+            accessibilityLabel={`${BOARD_THEME_NAMES[theme]} board`}
+            onPress={() => settings$.boardTheme.set(theme)}
+            style={{ flex: 1, alignItems: "center", gap: 6 }}
+          >
+            <View
+              style={{
+                width: "100%",
+                aspectRatio: 1,
+                flexDirection: "row",
+                flexWrap: "wrap",
+                borderRadius: 10,
+                overflow: "hidden",
+                borderWidth: 2,
+                borderColor: on ? colors.brass : "transparent",
+              }}
+            >
+              {[c.light, c.dark, c.dark, c.light].map((color, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: four fixed squares
+                <View key={i} style={{ width: "50%", height: "50%", backgroundColor: color }} />
+              ))}
+            </View>
+            <Text variant="small" color={on ? colors.brass : colors.inkSoft}>
+              {BOARD_THEME_NAMES[theme]}
+            </Text>
+          </Pressable>
+        )
+      })}
+    </View>
+  )
+}
+
+/** The DeepSeek key: typed once, kept in the phone's keychain, never shown again. */
+function DeepseekKey() {
+  const saved = useValue(deepseekKeySaved$)
+  const [draft, setDraft] = useState("")
+  const save = () => {
+    if (draft.trim()) void setDeepseekKey(draft).then(() => setDraft(""))
+  }
+  return (
+    <View style={{ gap: 8 }}>
+      <Text variant="smallStrong" soft>
+        DeepSeek key
+      </Text>
+      {saved ? (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+          <Text style={{ flex: 1 }} color={colors.ok}>
+            Saved in your phone’s keychain
+          </Text>
+          <Button title="Remove" kind="secondary" onPress={() => void setDeepseekKey(null)} />
+        </View>
+      ) : (
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          <TextInput
+            value={draft}
+            onChangeText={setDraft}
+            placeholder="sk-…"
+            placeholderTextColor={colors.inkDim}
+            secureTextEntry
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="done"
+            onSubmitEditing={save}
+            accessibilityLabel="DeepSeek key"
+            style={{
+              flex: 1,
+              minHeight: 48,
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: colors.lineStrong,
+              backgroundColor: colors.sunk,
+              color: colors.ink,
+              paddingHorizontal: 14,
+              fontFamily: fonts.regular,
+              fontSize: 16,
+            }}
+          />
+          <Button title="Save" kind="secondary" disabled={!draft.trim()} onPress={save} />
+        </View>
+      )}
+      <Text variant="small" soft>
+        With a key, Iris talks through DeepSeek: she sees the actual moves and says more. It’s only
+        sent to DeepSeek. Without one, or offline, she uses her own lines.
+      </Text>
+    </View>
+  )
+}
+
+/** Who's signed in, and their play in three numbers. */
+function Profile() {
+  const state = useAuth()
+  const games = useGames() ?? []
+  const streaks = useStreaks()
+  const user = state.status === "signedIn" ? state.user : null
+  const name = user?.name ?? user?.email ?? "You"
+  const initial = name.trim().charAt(0).toUpperCase()
+  const decided = games.filter((game) => game.player !== null)
+  const won = decided.filter((game) => resultFor(game) === "won").length
+  const stats = [
+    { value: String(games.length), label: games.length === 1 ? "game" : "games" },
+    { value: decided.length ? `${Math.round((won / decided.length) * 100)}%` : "–", label: "won" },
+    { value: String(streaks.games.best), label: "best streak" },
+  ]
+  return (
+    <View style={{ gap: 18 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
+        <View
+          style={{
+            width: 56,
+            height: 56,
+            borderRadius: 28,
+            backgroundColor: colors.brass,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <Text style={{ fontFamily: fonts.heavy, fontSize: 24 }} color={colors.onBrass}>
+            {initial}
+          </Text>
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text variant="title" numberOfLines={1}>
+            {name}
+          </Text>
+          <Text variant="small" soft>
+            {user ? "Synced with your computer" : "Saved on this phone"}
+          </Text>
+        </View>
+      </View>
+      <View style={{ flexDirection: "row", gap: 10 }}>
+        {stats.map((stat) => (
+          <View
+            key={stat.label}
+            style={{ flex: 1, backgroundColor: colors.panel, borderRadius: 16, padding: 14 }}
+          >
+            <Text style={{ fontFamily: fonts.heavy, fontSize: 26, lineHeight: 30 }}>
+              {stat.value}
+            </Text>
+            <Text variant="small" soft>
+              {stat.label}
+            </Text>
+          </View>
+        ))}
+      </View>
     </View>
   )
 }

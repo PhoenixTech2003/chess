@@ -1,4 +1,5 @@
 import type {
+  BoardTheme,
   GameInfo,
   GameReview,
   IrisEvent,
@@ -9,6 +10,7 @@ import type {
 } from "@chess/game"
 
 export type {
+  BoardTheme,
   GameSource,
   Puzzle,
   PuzzleDifficulty,
@@ -17,7 +19,6 @@ export type {
 } from "@chess/game"
 export { PUZZLE_THEMES } from "@chess/game"
 
-export type BoardTheme = "steel" | "walnut" | "moss" | "graphite"
 export type Pace = "natural" | "instant"
 
 export type Settings = {
@@ -68,6 +69,9 @@ export const DEFAULT_SETTINGS: Settings = {
   coachVoiceName: "af_heart",
 }
 
+/** The key itself never reaches the renderer: only whether there is one. */
+export type DeepseekKeyStatus = { saved: boolean; encrypted: boolean }
+
 export type EngineStatus = { ok: true; name: string } | { ok: false; message: string }
 
 export type BestMoveRequest = {
@@ -85,8 +89,8 @@ export type CoachAnalysis = {
 }
 
 /**
- * Everything Iris is told about a move. Only these fixed values reach the language model, so
- * nothing the person types, and no move or square, can end up in its prompt.
+ * Everything Iris is told about a move. Only these fixed values, and moves chess.js wrote, reach
+ * the language model, so nothing the person types can end up in its prompt.
  */
 export type CoachEvent = IrisEvent
 
@@ -114,11 +118,15 @@ export type DesktopApi = {
     chooseBinary(): Promise<string | null>
   }
   coach: {
-    /** Starts litert-lm if needed and reports whether Gemma answers. */
+    /** Starts litert-lm if needed and reports whether Gemma (her fallback) answers. */
     status(): Promise<boolean>
     analyse(moves: readonly string[]): Promise<CoachAnalysis>
     /** Streams a line: `onText` gets what may be shown so far; resolves with the final line. */
     speak(event: CoachEvent, onText: (text: string) => void): Promise<string>
+    /** Whether a DeepSeek key is saved, and whether the OS keychain encrypts it. */
+    deepseekKey(): Promise<DeepseekKeyStatus>
+    /** Saves the DeepSeek key (encrypted), or removes it with null. */
+    setDeepseekKey(key: string | null): Promise<DeepseekKeyStatus>
   }
   games: {
     /** Reads pasted PGN text. */

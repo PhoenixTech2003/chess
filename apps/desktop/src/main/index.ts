@@ -9,7 +9,14 @@ import type {
   PuzzleTheme,
   Settings,
 } from "../shared/api"
-import { analysePosition, coachStatus, shutdownCoach, speak } from "./coach"
+import {
+  analysePosition,
+  coachStatus,
+  deepseekKeyStatus,
+  setDeepseekKey,
+  shutdownCoach,
+  speak,
+} from "./coach"
 import { bestMove, engineStatus, newGame, shutdownEngine, stopSearch } from "./engine"
 import { gamesFromChessCom, gamesFromPgnText, legacyLibrary, reviewPgn } from "./games"
 import { nextPuzzle } from "./puzzles"
@@ -64,6 +71,11 @@ ipcMain.handle("engine:choose-binary", async (event) => {
   return result.canceled ? null : (result.filePaths[0] ?? null)
 })
 ipcMain.handle("coach:status", () => coachStatus())
+ipcMain.handle("coach:deepseek-key", () => deepseekKeyStatus())
+ipcMain.handle("coach:set-deepseek-key", async (_event, key: unknown) => {
+  await setDeepseekKey(typeof key === "string" ? key : null)
+  return deepseekKeyStatus()
+})
 ipcMain.handle("coach:analyse", (_event, moves: string[]) => analysePosition(moves))
 ipcMain.handle("coach:speak", (ipc, id: number, event: CoachEvent) =>
   speak(event, (text) => {

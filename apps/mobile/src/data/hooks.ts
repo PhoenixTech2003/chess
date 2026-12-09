@@ -14,4 +14,7 @@ export const useAuth = () => useValue(auth$)
 export const usePuzzleStats = () => useValue(() => library.puzzleStats())
 export const useOwnPuzzles = () => useValue(() => library.ownPuzzles())
 
+/** The person's daily streaks: games played and puzzles solved. */
+export const useStreaks = () => useValue(() => library.streaks())
+
 export const useSyncStatus = () => useValue(() => library.syncStatus())

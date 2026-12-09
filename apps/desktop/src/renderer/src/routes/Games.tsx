@@ -24,7 +24,7 @@ import { toast } from "@ui-sdk/react/toast"
 import { useMemo, useState } from "react"
 import type { GameSource, ImportedGames, ImportResult, Progress } from "../../../shared/api"
 import { SignInDialog } from "../components/Account"
-import { AppHeader, navLink } from "../components/AppHeader"
+import { Rail } from "../components/AppHeader"
 import { secondaryButton, segmented, segmentedIndicator } from "../components/styles"
 import { useAuth, useGames } from "../data/hooks"
 import { auth, library } from "../data/library"
@@ -113,8 +113,8 @@ export function GamesScreen() {
 
   return (
     // The page fits the window: the table scrolls inside its frame, Iris stays put beside it.
-    <div className="flex h-screen flex-col overflow-hidden">
-      <AppHeader end={<MainNav current="games" />} />
+    <div className="flex h-screen flex-col overflow-hidden pl-22">
+      <Rail current="games" />
       <main className="mx-auto grid min-h-0 w-full max-w-[1360px] flex-1 grid-cols-[minmax(0,1fr)_minmax(280px,380px)] gap-x-8 px-10 pt-8 pb-8">
         <div className="flex min-h-0 min-w-0 flex-col gap-5">
           <div className="flex flex-wrap items-end justify-between gap-4">
@@ -167,38 +167,6 @@ export function GamesScreen() {
         </aside>
       </main>
     </div>
-  )
-}
-
-export function MainNav({ current }: { current: "play" | "games" | "puzzles" }) {
-  const active = "bg-well text-ink font-semibold"
-  return (
-    <>
-      <Link
-        to="/"
-        className={`${navLink} ${current === "play" ? active : ""}`}
-        aria-current={current === "play" ? "page" : undefined}
-      >
-        Play
-      </Link>
-      <Link
-        to="/games"
-        className={`${navLink} ${current === "games" ? active : ""}`}
-        aria-current={current === "games" ? "page" : undefined}
-      >
-        Games
-      </Link>
-      <Link
-        to="/puzzles"
-        className={`${navLink} ${current === "puzzles" ? active : ""}`}
-        aria-current={current === "puzzles" ? "page" : undefined}
-      >
-        Puzzles
-      </Link>
-      <Link to="/settings" className={navLink}>
-        Settings
-      </Link>
-    </>
   )
 }
 

@@ -1,10 +1,19 @@
+import { Chess, type Move } from "chess.js"
 import type { MoveRating, Standing } from "./review"
+import { parseUciMove } from "./uci"
 
 /**
  * Iris's script. The language model only ever sees IRIS_SYSTEM and a prompt built by
  * irisPrompt from fixed values, and every reply goes through cleanIrisLine before anyone sees
  * it. Anything that fails falls back to a written line, so Iris never shows raw model output.
+ *
+ * She has two profiles. "simple" is Gemma on this computer: it can't read a position, so it only
+ * hears the rating and the standing and may not name a piece. "sharp" is a bigger hosted model
+ * (DeepSeek): it also gets the real moves (IrisBoard), says more and may talk about the pieces,
+ * but still never writes notation.
  */
+
+export type IrisProfile = "simple" | "sharp"
 
 export type IrisEvent = {
   mover: "player" | "engine"
@@ -15,6 +24,61 @@ export type IrisEvent = {
   phase: IrisPhase
   /** The player's bad moves in a row, this one included (0 when this move was fine). */
   streak: number
+  /** The real moves, for the sharp profile only. */
+  board?: IrisBoard
+}
+
+/** Moves in SAN, made by chess.js from the game, never from anything the person types. */
+export type IrisBoard = {
+  /** The position before the move. */
+  fen: string
+  played: string
+  /** Stockfish's better move: only when the gold arrow shows it, so she never gives it away. */
+  best: string | null
+  /** The opponent's best answer to the player's move (what it threatens); null for theirs. */
+  reply: string | null
+}
+
+const sanOf = (fen: string, uci: string | null | undefined): string | null => {
+  if (!uci) return null
+  try {
+    return new Chess(fen).move(parseUciMove(uci)).san
+  } catch {
+    return null
+  }
+}
+
+/** The board facts for a move, from Stockfish's UCI moves. */
+export function irisBoard(input: {
+  move: Pick<Move, "before" | "after" | "san">
+  best?: string | null
+  reply?: string | null
+}): IrisBoard {
+  const { move } = input
+  return {
+    fen: move.before,
+    played: move.san,
+    best: sanOf(move.before, input.best),
+    reply: sanOf(move.after, input.reply),
+  }
+}
+
+const FEN = /^[pnbrqkPNBRQK1-8/]{15,71} [wb] (-|[KQkq]{1,4}) (-|[a-h][36]) \d{1,3} \d{1,4}$/
+const SAN = /^([KQRBN][a-h]?[1-8]?x?[a-h][1-8]|([a-h]x)?[a-h][1-8](=[QRBN])?|O-O(-O)?)[+#]?$/
+const sanOrNull = (value: unknown) =>
+  value === null || (typeof value === "string" && SAN.test(value))
+
+function isBoard(value: unknown): value is IrisBoard {
+  if (typeof value !== "object" || value === null) return false
+  const v = value as Record<string, unknown>
+  return (
+    typeof v.fen === "string" &&
+    FEN.test(v.fen) &&
+    typeof v.played === "string" &&
+    SAN.test(v.played) &&
+    sanOrNull(v.best) &&
+    sanOrNull(v.reply)
+  )
 }
 
 export type IrisPhase = "opening" | "middlegame" | "endgame"
@@ -42,10 +106,11 @@ export function parseIrisEvent(value: unknown): IrisEvent | null {
   ) {
     return null
   }
+  if (v.board !== undefined && !isBoard(v.board)) return null
   return v as IrisEvent
 }
 
-export const IRIS_SYSTEM = `You're Iris. You're sitting next to your friend while they play chess against Stockfish, and you react out loud to what just happened, the way a real person would.
+export const IRIS_SYSTEM = `You're Iris. You're sitting next to your friend while they play a game of chess, and you react out loud to what just happened, the way a real person would.
 
 How you talk:
 - Casual and natural, like talking to a friend on the couch. Contractions, everyday words.
@@ -54,6 +119,7 @@ How you talk:
 - A real reaction, not a performance. No commentator voice, no fancy words, no metaphors, no pet names.
 - Never insult them or call a move dumb or stupid. Don't say "dude".
 - Say something specific to this moment. Never fall back on "that was rough" or "that was a big one".
+- Call the other side "your opponent" or "they". Never name it or call it a computer or engine.
 
 You can't see the pieces, so you never:
 - name a piece (king, queen, rook, bishop, knight, pawn) or say what a move took, lost or attacked
@@ -61,6 +127,32 @@ You can't see the pieces, so you never:
 - explain a move or give advice about what to play next
 
 The only suggestion you ever make is pointing at the gold arrow, when there is one: "Mmm, maybe you should've played like this." Never say what the arrow's move does.
+`
+
+/**
+ * The sharp profile's model. "deepseek-chat" was retired on 2026-07-24; "deepseek-flash" thinks
+ * by default, which would delay her line by seconds, so every request turns thinking off.
+ */
+export const IRIS_DEEPSEEK = {
+  baseURL: "https://api.deepseek.com",
+  model: "deepseek-flash",
+  thinking: { type: "disabled" },
+  temperature: 1.1,
+  maxTokens: 120,
+} as const
+
+export const IRIS_SHARP_SYSTEM = `You're Iris. You're sitting next to your friend while they play a game of chess, and you react out loud to what just happened, like a real person who's genuinely good at chess.
+
+How you talk:
+- Casual and natural, like talking to a friend on the couch. Contractions, everyday words.
+- One to three short sentences, under 45 words in all.
+- Honest and a little teasing, but warm. You're on their side.
+- Be specific about this move: what it wins, drops, threatens or misses, in plain words. You can name pieces ("your knight", "their queen") and ideas like a fork, a pin or a loose piece.
+- Never write chess notation or name a square: say "your knight", never "Nf3" or "the knight on f3".
+- Never insult them or call a move dumb or stupid. Don't say "dude". No commentator voice, no metaphors, no pet names, no emoji, no lists.
+- Call the other side "your opponent" or "they". Never name it or call it a computer or engine.
+- Only mention a better move when you're told one: it's the gold arrow on the board. Never tell them what to play next.
+- Trust the facts you're given over your own reading of the position. If you're not sure what a move does, react to how good it was and how the game stands instead of guessing.
 `
 
 const RATING_TEXT: Record<MoveRating, string> = {
@@ -102,9 +194,9 @@ export function irisStarts(event: IrisEvent): string[] {
   const ahead = event.standing === "winning" || event.standing === "better"
   if (event.mover === "engine") {
     starts.push(
-      "Ha, Stockfish just",
-      "Wait, did Stockfish just",
-      "Ooh, Stockfish actually",
+      "Ha, your opponent just",
+      "Wait, did they just",
+      "Ooh, your opponent actually",
       "Okay, now you",
     )
     if (event.phase === "endgame") starts.push("In the endgame? That's")
@@ -139,11 +231,11 @@ export function irisPrompt(event: IrisEvent, start?: string): string {
   const drawn: string[] = []
   const mark = MARK_TEXT[event.rating]
   if (event.mark && mark) drawn.push(mark)
-  if (event.arrow) drawn.push("a gold arrow showing what Stockfish would have played")
+  if (event.arrow) drawn.push("a gold arrow showing a better move")
   const what =
     event.mover === "player"
       ? `Your friend just played ${RATING_TEXT[event.rating]}.`
-      : `Stockfish just played ${RATING_TEXT[event.rating]}, so your friend has a chance now.`
+      : `Their opponent just played ${RATING_TEXT[event.rating]}, so your friend has a chance now.`
   return [
     what,
     ...(event.streak >= 2 ? [`That's ${event.streak} bad moves in a row from them.`] : []),
@@ -152,6 +244,27 @@ export function irisPrompt(event: IrisEvent, start?: string): string {
     `On the board: ${drawn.length ? drawn.join(", and ") : "nothing new"}.`,
     ...(start ? [`Start with "${start}" and finish the thought in your own words.`] : []),
     "What do you say?",
+  ].join("\n")
+}
+
+/** The sharp profile's prompt: the simple one plus the real moves and what she said lately. */
+export function irisSharpPrompt(event: IrisEvent, recent: readonly string[] = []): string {
+  const board = event.board
+  const whose = event.mover === "player" ? "your friend's" : "their opponent's"
+  return [
+    ...(board
+      ? [
+          `The position before the move (FEN): ${board.fen}`,
+          `The move, ${whose}: ${board.played}`,
+          ...(board.best ? [`The better move, shown by the gold arrow: ${board.best}`] : []),
+          ...(board.reply ? [`Their opponent's best answer now: ${board.reply}`] : []),
+          "Put any of this in plain words, never in notation.",
+        ]
+      : []),
+    ...(recent.length
+      ? [`You said these lately, so say something new: ${recent.map((l) => `"${l}"`).join(" ")}`]
+      : []),
+    irisPrompt(event),
   ].join("\n")
 }
 
@@ -182,12 +295,21 @@ const tidy = (raw: string) =>
 const HARSH =
   /\b(dumb|stupid|idiot|idiotic|moron|pathetic|dude)\b|(that was|that's) (rough|a big one)/i
 
-const breaksRules = (text: string, arrow: boolean) =>
+// The other side is "your opponent", whoever it is: a human in a review, Stockfish in a game.
+const NAMES_OPPONENT = /\b(stockfish|the (computer|engine|bot|ai))\b/i
+
+// The sharp profile may talk about the pieces and say a little more.
+const LIMITS: Record<IrisProfile, { sentences: number; chars: number }> = {
+  simple: { sentences: 2, chars: 170 },
+  sharp: { sentences: 3, chars: 280 },
+}
+
+const breaksRules = (text: string, arrow: boolean, profile: IrisProfile) =>
+  NAMES_OPPONENT.test(text) ||
   NOTATION.test(text) ||
-  PIECES.test(text) ||
-  ADVICE.test(text) ||
   HARSH.test(text) ||
-  (!arrow && SHOULD.test(text))
+  (!arrow && SHOULD.test(text)) ||
+  (profile === "simple" && (PIECES.test(text) || ADVICE.test(text)))
 
 const firstSentences = (text: string, count: number) =>
   (text.match(/[^.!?]+[.!?]+/g) ?? [text])
@@ -199,12 +321,17 @@ const firstSentences = (text: string, count: number) =>
  * Returns a safe line for the bubble, or null when the reply breaks a rule. `arrow`: a gold arrow
  * is on the board, so "you should've played like this" may point at it.
  */
-export function cleanIrisLine(raw: string, arrow = false): string | null {
+export function cleanIrisLine(
+  raw: string,
+  arrow = false,
+  profile: IrisProfile = "simple",
+): string | null {
   if (BANNED.test(raw)) return null
   const text = tidy(raw)
-  if (!text || breaksRules(text, arrow)) return null
-  const line = firstSentences(text, 2)
-  if (line.length < 4 || line.length > 170) return null
+  if (!text || breaksRules(text, arrow, profile)) return null
+  const limit = LIMITS[profile]
+  const line = firstSentences(text, limit.sentences)
+  if (line.length < 4 || line.length > limit.chars) return null
   return line
 }
 
@@ -213,7 +340,7 @@ export type IrisDraft = {
   shown: string
   /** False once the reply has broken a rule: stop and use a written line instead. */
   ok: boolean
-  /** She has said enough (two sentences): end the stream. */
+  /** She has said enough (her profile's sentences): end the stream. */
   done: boolean
 }
 
@@ -221,16 +348,19 @@ export type IrisDraft = {
  * Checks a reply while it streams. A word only appears once the next one has started, so a
  * square name or a piece of advice is caught before any of it is shown.
  */
-export function irisDraft(raw: string, arrow = false): IrisDraft {
+export function irisDraft(raw: string, arrow = false, profile: IrisProfile = "simple"): IrisDraft {
+  const limit = LIMITS[profile]
   const cut = raw.search(/\s\S*$/)
   const whole = cut === -1 ? "" : raw.slice(0, cut)
   if (BANNED.test(raw)) return { shown: "", ok: false, done: true }
   const text = tidy(whole)
   if (!text) return { shown: "", ok: true, done: false }
-  if (breaksRules(text, arrow) || text.length > 170) return { shown: "", ok: false, done: true }
+  if (breaksRules(text, arrow, profile) || text.length > limit.chars) {
+    return { shown: "", ok: false, done: true }
+  }
   const sentences = text.match(/[^.!?]+[.!?]+/g) ?? []
-  return sentences.length >= 2
-    ? { shown: firstSentences(text, 2), ok: true, done: true }
+  return sentences.length >= limit.sentences
+    ? { shown: firstSentences(text, limit.sentences), ok: true, done: true }
     : { shown: text, ok: true, done: false }
 }
 
@@ -256,9 +386,9 @@ const FALLBACK: Record<string, readonly string[]> = {
     "Okay, I can’t watch.",
   ],
   engine: [
-    "Wait, did Stockfish just mess up?",
-    "Ha, Stockfish slipped. Your turn.",
-    "Ooh. Even Stockfish has off days.",
+    "Wait, did they just mess up?",
+    "Ha, your opponent slipped. Your turn.",
+    "Ooh. Looks like they’re having an off day.",
   ],
 }
 

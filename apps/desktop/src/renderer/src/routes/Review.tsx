@@ -6,6 +6,7 @@ import {
   type IrisEvent,
   type IrisMood,
   type IrisPhase,
+  irisBoard,
   type MoveRating,
   moodForPlayerMove,
   parseUciMove,
@@ -37,14 +38,14 @@ import { toast } from "@ui-sdk/react/toast"
 import { Chess, type Color, type Move, type Square } from "chess.js"
 import { useEffect, useMemo, useRef, useState } from "react"
 import type { CoachAnalysis, Progress, Puzzle } from "../../../shared/api"
-import { AppHeader } from "../components/AppHeader"
+import { Rail } from "../components/AppHeader"
 import { secondaryButton } from "../components/styles"
 import { useGame } from "../data/hooks"
 import { auth$, library } from "../data/library"
 import { playEndSound, playMoveSound } from "../game/board-sounds"
 import { IrisSpeaker } from "../game/iris-speaker"
 import { useSettings } from "../settings"
-import { formatDate, MainNav, opponentOf, outcomeFor } from "./Games"
+import { formatDate, opponentOf, outcomeFor } from "./Games"
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -162,8 +163,8 @@ export function ReviewScreen({ gameId }: { gameId: string }) {
 
 function Shell({ children }: { children?: React.ReactNode }) {
   return (
-    <div className="flex min-h-screen flex-col">
-      <AppHeader end={<MainNav current="games" />} />
+    <div className="flex min-h-screen flex-col pl-22">
+      <Rail current="games" />
       {children}
     </div>
   )
@@ -345,8 +346,8 @@ function ReviewBody({
   }
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden">
-      <AppHeader end={<MainNav current="games" />} />
+    <div className="flex h-screen flex-col overflow-hidden pl-22">
+      <Rail current="games" />
       <div className="flex flex-wrap items-center justify-between gap-4 px-10 pt-5">
         <div className="flex min-w-0 items-center gap-3">
           <Link
@@ -650,6 +651,8 @@ function useIris({
       mark: mine,
       phase: phaseAt(moves, ply),
       streak: mine && wrong ? streak : 0,
+      // Her better move stays hidden too; what the opponent can now do is fair to mention.
+      board: irisBoard({ move, reply: mine ? review.moves[ply]?.best : null }),
     }
     let live = true
     void window.api.coach

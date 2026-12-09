@@ -9,8 +9,9 @@ import {
 } from "@chess/game"
 import { useId } from "react"
 import { View } from "react-native"
+import Animated, { FadeIn } from "react-native-reanimated"
 import Svg, { Circle, ClipPath, Defs, Ellipse, G, Path, Rect } from "react-native-svg"
-import { colors, TONE_COLOR } from "@/theme"
+import { colors, fonts, TONE_COLOR } from "@/theme"
 import { Text } from "./ui"
 
 /** Iris, drawn from the same face data as on desktop. */
@@ -147,52 +148,87 @@ export function Iris({ mood, size = 64 }: { mood: IrisMood; size?: number }) {
   )
 }
 
-/** Iris and what she's saying: the phone's version of the coach panel. */
+const TEXT_BODY = { fontFamily: fonts.regular, fontSize: 16, lineHeight: 23 }
+
+/** Iris talking: her face, and what she says in a speech bubble pointing at her. */
 export function IrisSays({
   mood,
   line,
   tag,
+  size = 52,
+  fixed,
 }: {
   mood: IrisMood
   line: string
   tag?: CoachTag | null
+  /** Her face's size; the bubble takes the rest of the row. */
+  size?: number
+  /**
+   * Keep the bubble one size whatever she says, so nothing around it moves: room for a tag and
+   * three lines, a long line shrinks to fit, and each new line fades in.
+   */
+  fixed?: boolean
 }) {
   // Her lines may carry *emphasis*; the phone shows it as bold.
   const parts = line.split(/\*([^*]+)\*/)
   return (
-    <View style={{ flexDirection: "row", gap: 12, alignItems: "flex-start" }}>
-      <Iris mood={mood} size={56} />
-      <View
-        accessibilityLiveRegion="polite"
-        style={{
-          flex: 1,
-          backgroundColor: colors.panel,
-          borderRadius: 14,
-          borderTopLeftRadius: 4,
-          paddingHorizontal: 14,
-          paddingVertical: 10,
-          gap: 4,
-          borderWidth: 1,
-          borderColor: colors.line,
-        }}
-      >
-        {tag ? (
-          <Text variant="label" color={TONE_COLOR[tag.tone]}>
-            {tag.text}
-          </Text>
-        ) : null}
-        <Text>
-          {parts.map((part, index) =>
-            index % 2 ? (
-              // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one fixed line
-              <Text key={index} variant="bodyStrong">
-                {part}
-              </Text>
-            ) : (
-              part
-            ),
-          )}
-        </Text>
+    <View style={{ flexDirection: "row", gap: 14, alignItems: "flex-start" }}>
+      <Iris mood={mood} size={size} />
+      <View style={{ flex: 1, minHeight: size, justifyContent: "center" }}>
+        {/* The tail: a turned square under the bubble's edge, pointing at her mouth. */}
+        <View
+          style={{
+            position: "absolute",
+            left: -6,
+            top: size / 2 - 6,
+            width: 12,
+            height: 12,
+            backgroundColor: colors.panel,
+            borderLeftWidth: 1,
+            borderBottomWidth: 1,
+            borderColor: colors.lineStrong,
+            transform: [{ rotate: "45deg" }],
+            zIndex: 1,
+          }}
+        />
+        <View
+          accessibilityLiveRegion="polite"
+          style={{
+            backgroundColor: colors.panel,
+            borderRadius: 16,
+            paddingHorizontal: 14,
+            paddingVertical: 9,
+            gap: 2,
+            borderWidth: 1,
+            borderColor: colors.lineStrong,
+            ...(fixed ? { height: 112, justifyContent: "center" } : null),
+          }}
+        >
+          {tag ? (
+            <Text variant="label" color={TONE_COLOR[tag.tone]}>
+              {tag.text}
+            </Text>
+          ) : null}
+          <Animated.Text
+            key={fixed ? line : undefined}
+            entering={fixed ? FadeIn.duration(200) : undefined}
+            numberOfLines={fixed ? (tag ? 3 : 4) : undefined}
+            adjustsFontSizeToFit={fixed}
+            minimumFontScale={0.7}
+            style={[TEXT_BODY, { color: colors.ink }]}
+          >
+            {parts.map((part, index) =>
+              index % 2 ? (
+                // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one fixed line
+                <Text key={index} variant="bodyStrong">
+                  {part}
+                </Text>
+              ) : (
+                part
+              ),
+            )}
+          </Animated.Text>
+        </View>
       </View>
     </View>
   )

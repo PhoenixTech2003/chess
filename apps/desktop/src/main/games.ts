@@ -1,76 +1,22 @@
 import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
-import {
-  buildReview,
-  type GameInfo,
-  type GameReview,
-  gameFromPgn,
-  type PositionAnalysis,
-  readChessCom,
-  readPgn,
-  splitPgn,
-} from "@chess/game"
+import type { GameInfo, GameReview } from "@chess/game"
+import { gamesFromChessCom as fromChessCom, reviewPgn as review } from "@chess/node"
 import { app } from "electron"
 import type { LegacyLibrary } from "../shared/api"
 import { analysePosition } from "./coach"
 
-/** Reads the games in a PGN file's text; `me` tells which side the person played. */
-export function gamesFromPgnText(
-  text: string,
-  me?: string,
-): { games: GameInfo[]; skipped: number } {
-  const pgns = splitPgn(text)
-  const games = pgns.flatMap((pgn) => gameFromPgn({ pgn, source: "pgn", me }) ?? [])
-  return { games, skipped: pgns.length - games.length }
-}
+export { gamesFromPgnText } from "@chess/node"
 
-/** Someone's public chess.com games, newest month first; `onProgress` hears each month. */
-export async function gamesFromChessCom(
+export const gamesFromChessCom = (
   username: string,
   months: number | null,
   onProgress: (done: number, total: number, month: string) => void,
-): Promise<{ games: GameInfo[]; skipped: number }> {
-  const games: GameInfo[] = []
-  let skipped = 0
-  onProgress(0, 0, "")
-  await readChessCom(
-    username,
-    months,
-    (month, done, total) => {
-      onProgress(done, total, month.label)
-      for (const game of month.games) {
-        const info = gameFromPgn({
-          pgn: game.pgn,
-          source: "chesscom",
-          key: game.key,
-          me: username,
-          playedAt: game.playedAt,
-        })
-        if (info) games.push(info)
-        else skipped++
-      }
-    },
-    { "user-agent": "Chess desktop app" },
-  )
-  return { games, skipped }
-}
+) => fromChessCom(username, months, onProgress, "Chess desktop app")
 
-/** Has Stockfish look at every position of a game. */
-export async function reviewPgn(
-  pgn: string,
-  onProgress: (done: number, total: number) => void,
-): Promise<GameReview | null> {
-  const parsed = readPgn(pgn)
-  if (!parsed) return null
-  const moves = parsed.chess.history({ verbose: true })
-  const positions: PositionAnalysis[] = []
-  for (let i = 0; i <= moves.length; i++) {
-    onProgress(i, moves.length + 1)
-    positions.push(await analysePosition(moves.slice(0, i).map((move) => move.lan)))
-  }
-  return buildReview(moves, positions)
-}
+export const reviewPgn = (pgn: string, onProgress: (done: number, total: number) => void) =>
+  review(pgn, onProgress, analysePosition)
 
 type LegacyGame = {
   source: GameInfo["source"]

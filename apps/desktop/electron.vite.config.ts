@@ -6,7 +6,14 @@ export default defineConfig({
   main: {
     build: {
       externalizeDeps: {
-        exclude: ["@chess/engine", "@chess/game", "chess.js", "ai", "@ai-sdk/openai-compatible"],
+        exclude: [
+          "@chess/engine",
+          "@chess/game",
+          "@chess/node",
+          "chess.js",
+          "ai",
+          "@ai-sdk/openai-compatible",
+        ],
       },
     },
   },

@@ -81,7 +81,7 @@ function TabBar({
           borderColor: colors.ground,
         })}
       >
-        <Icon name="plus" size={26} color={colors.onBrass} />
+        <Icon name="play" size={26} color={colors.onBrass} filled />
       </Pressable>
       {TABS.slice(2).map(tab)}
     </View>

@@ -13,6 +13,8 @@ export type PlayerCardProps = {
   active: boolean
   /** What this side is up in material, shown beside the name. */
   advantage?: Advantage
+  /** A bare nameplate beside the board: no card, and only the clock lights up on this side's turn. */
+  plate?: boolean
 }
 
 const GLYPHS = {
@@ -34,20 +36,29 @@ function describeAdvantage(advantage: Advantage): string {
   return `Up ${pieces.join(", ")}${points}`
 }
 
-export function PlayerCard({ name, detail, color, readClock, active, advantage }: PlayerCardProps) {
+export function PlayerCard({
+  name,
+  detail,
+  color,
+  readClock,
+  active,
+  advantage,
+  plate = false,
+}: PlayerCardProps) {
   const opponent = color === "w" ? "b" : "w"
+  const lit = active && !plate
   return (
     <section
       aria-label={name}
-      data-active={active ? "" : undefined}
-      className="flex shrink-0 items-center justify-between gap-4 rounded-xl bg-panel px-[18px] py-4 text-ink transition-colors duration-200 data-active:bg-brass data-active:text-on-brass motion-reduce:transition-none"
+      data-active={lit ? "" : undefined}
+      className={`flex shrink-0 items-center justify-between gap-4 ${plate ? "" : "rounded-xl bg-panel px-[18px] py-4"} text-ink transition-colors duration-200 data-active:bg-brass data-active:text-on-brass motion-reduce:transition-none`}
     >
       <div className="flex min-w-0 items-center gap-3.5">
         <span
           aria-hidden="true"
           data-slot="chessboard-piece"
           data-color={color}
-          className="flex size-11 items-center justify-center rounded-[10px] bg-[#c9d0db] text-[30px]! data-[color=w]:bg-[#f8f6f1]"
+          className="flex size-12 items-center justify-center rounded-xl bg-[#c9d0db] text-[32px]! data-[color=w]:bg-[#f8f6f1]"
         >
           {"♚︎"}
         </span>
@@ -78,17 +89,27 @@ export function PlayerCard({ name, detail, color, readClock, active, advantage }
               </span>
             )}
           </span>
-          <span className={`text-sm ${active ? "text-on-brass-muted" : "text-ink-faint"}`}>
+          <span className={`text-sm ${lit ? "text-on-brass-muted" : "text-ink-faint"}`}>
             {detail}
           </span>
         </div>
       </div>
-      {readClock && <Clock name={name} read={readClock} active={active} />}
+      {readClock && <Clock name={name} read={readClock} active={active} plate={plate} />}
     </section>
   )
 }
 
-function Clock({ name, read, active }: { name: string; read: () => number; active: boolean }) {
+function Clock({
+  name,
+  read,
+  active,
+  plate,
+}: {
+  name: string
+  read: () => number
+  active: boolean
+  plate: boolean
+}) {
   const [, redraw] = useState(0)
   useEffect(() => {
     if (!active) return
@@ -103,7 +124,11 @@ function Clock({ name, read, active }: { name: string; read: () => number; activ
       aria-label={`${name}’s clock: ${describeClock(ms)}`}
       animate={hurry ? { scale: [1, 1.06, 1] } : { scale: 1 }}
       transition={{ duration: 0.6, repeat: hurry ? Infinity : 0 }}
-      className={`text-[34px] font-bold tabular-nums [font-stretch:125%] ${active ? "" : "text-ink-dim"}`}
+      className={
+        plate
+          ? `rounded-[10px] px-3.5 py-0.5 text-[28px] font-[750] tabular-nums ${active ? "bg-brass text-on-brass" : "text-ink-faint"}`
+          : `text-[34px] font-bold tabular-nums [font-stretch:125%] ${active ? "" : "text-ink-dim"}`
+      }
     >
       {formatClock(ms)}
     </motion.span>

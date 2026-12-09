@@ -1,6 +1,8 @@
 import { api } from "@chess/backend/api"
 import type { AttemptRow, GameRow, ReviewRow } from "@chess/backend/model"
 import {
+  type DailyStreak,
+  dailyStreak,
   type GameInfo,
   type GameReview,
   missesFrom,
@@ -335,6 +337,24 @@ export function createLibrary(options: {
     },
 
     puzzleStats: (): PuzzleStats => puzzleStats(liveAttempts()),
+
+    /**
+     * Days in a row with a game the person played (any source, as long as they had a side) and
+     * with a puzzle solved. It's worked out from their own library, so it follows them between
+     * devices once they're signed in.
+     */
+    streaks: (): { games: DailyStreak; puzzles: DailyStreak } => ({
+      games: dailyStreak(
+        liveGames()
+          .filter((game) => game.player !== null)
+          .map((game) => game.playedAt),
+      ),
+      puzzles: dailyStreak(
+        liveAttempts()
+          .filter((attempt) => attempt.solved)
+          .map((attempt) => attempt.at),
+      ),
+    }),
   }
 }
 

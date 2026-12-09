@@ -1,85 +1,101 @@
-import { strengthLabel } from "@chess/game"
+import {
+  type DailyStreak,
+  type IrisMood,
+  type PuzzleStats,
+  readPgn,
+  strengthLabel,
+} from "@chess/game"
+import type { GameRow } from "@chess/sync"
 import { useValue } from "@legendapp/state/react"
 import { router } from "expo-router"
-import { ScrollView, View } from "react-native"
-import { GameCard } from "@/components/GameCard"
-import { IrisSays } from "@/components/Iris"
-import { Button, Card, Screen, Text } from "@/components/ui"
-import { useAuth, useGames, useOwnPuzzles, usePuzzleStats } from "@/data/hooks"
+import { useMemo } from "react"
+import { Pressable, ScrollView, useWindowDimensions, View } from "react-native"
+import Svg, { Rect } from "react-native-svg"
+import { Icon } from "@/components/Icon"
+import { Iris } from "@/components/Iris"
+import { MiniBoard } from "@/components/MiniBoard"
+import { Screen, Text } from "@/components/ui"
+import { opponentOf, RESULT_TEXT, resultFor } from "@/data/games"
+import { useGames, useOwnPuzzles, usePuzzleStats, useStreaks } from "@/data/hooks"
 import { settings$ } from "@/data/settings"
-import { colors } from "@/theme"
+import { colors, fonts } from "@/theme"
 
-function greeting(): string {
-  const hour = new Date().getHours()
-  if (hour < 5) return "Still up? One game, then bed."
-  if (hour < 12) return "Morning. Want a game before the day starts?"
-  if (hour < 18) return "Hey. Fancy a game?"
-  return "Evening. Let’s play something."
-}
+const RESULT_COLOR = {
+  won: colors.ok,
+  lost: colors.danger,
+  drawn: colors.inkSoft,
+  unknown: colors.inkFaint,
+} as const
 
 export default function Home() {
   const games = useGames()
+  const streaks = useStreaks()
   const stats = usePuzzleStats()
-  const mistakes = useOwnPuzzles().length
+  const mistakes = useOwnPuzzles()
   const lastElo = useValue(settings$.lastElo)
-  const { user } = useAuth()
+  const { width } = useWindowDimensions()
   const recent = games?.slice(0, 3) ?? []
   const unreviewed = games?.filter((game) => game.accuracy === null).length ?? 0
-  const name = user?.name?.split(" ")[0]
+  const greeting = irisGreeting(streaks.games, stats, mistakes.length)
+  const thumb = Math.floor((Math.min(width, 520) - 40 - 24) / 3)
+
+  function quickGame() {
+    router.push({
+      pathname: "/game",
+      params: { elo: String(lastElo), side: "random", time: "Untimed", game: String(Date.now()) },
+    })
+  }
 
   return (
-    <Screen>
+    <Screen style={{ gap: 0 }}>
+      <Wordmark />
       <ScrollView
-        contentContainerStyle={{ gap: 18, paddingBottom: 24 }}
+        contentContainerStyle={{ gap: 22, paddingTop: 18, paddingBottom: 28 }}
         showsVerticalScrollIndicator={false}
       >
-        <Text variant="display">{name ? `Hi, ${name}` : "Chess"}</Text>
-        <IrisSays mood="neutral" line={greeting()} />
-
-        <Card>
-          <Text variant="heading">Play Stockfish</Text>
-          <Text soft>
-            Pick up where you left off: {strengthLabel(lastElo)}, rated about {lastElo}.
+        <View style={{ flexDirection: "row", gap: 14, alignItems: "flex-start" }}>
+          <Iris mood={greeting.mood} size={72} />
+          <Text
+            accessibilityLiveRegion="polite"
+            style={{ flex: 1, fontFamily: fonts.medium, fontSize: 20, lineHeight: 26 }}
+          >
+            {greeting.line}
           </Text>
-          <View style={{ flexDirection: "row", gap: 8 }}>
-            <Button
-              title="Quick game"
-              style={{ flex: 1 }}
-              onPress={() =>
-                router.push({
-                  pathname: "/game",
-                  params: {
-                    elo: String(lastElo),
-                    side: "random",
-                    time: "Untimed",
-                    game: String(Date.now()),
-                  },
-                })
-              }
-            />
-            <Button title="Choose" kind="secondary" onPress={() => router.push("/new-game")} />
-          </View>
-        </Card>
-
-        <View style={{ flexDirection: "row", gap: 10 }}>
-          <Stat value={stats.solvedToday} label="puzzles today" />
-          <Stat value={stats.streak} label="streak" />
-          <Stat value={games?.length ?? 0} label="games" />
         </View>
 
-        {mistakes > 0 ? (
-          <Card>
-            <Text variant="heading">Your mistakes, as puzzles</Text>
-            <Text soft>{mistakes} positions from your games where there was something better.</Text>
-            <Button
-              title="Practise them"
-              kind="secondary"
-              onPress={() => router.push({ pathname: "/puzzles/[kind]", params: { kind: "mine" } })}
-            />
-          </Card>
-        ) : null}
+        <View style={{ gap: 14 }}>
+          <StreakRow title="Games" streak={streaks.games} empty="Play a game to start one" />
+          <StreakRow title="Puzzles" streak={streaks.puzzles} empty="Solve one to start one" />
+        </View>
 
-        <View style={{ gap: 10 }}>
+        <PuzzleCard mistakes={mistakes.length} fen={mistakes[0]?.startFen} />
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityHint="Starts a game against Stockfish at your last strength"
+          onPress={quickGame}
+          style={({ pressed }) => ({
+            backgroundColor: pressed ? colors.brassHi : colors.brass,
+            borderRadius: 22,
+            paddingVertical: 18,
+            paddingHorizontal: 20,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 12,
+          })}
+        >
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text color={colors.onBrass} style={{ fontFamily: fonts.heavy, fontSize: 21 }}>
+              Play Stockfish
+            </Text>
+            <Text variant="small" color="#3b3524">
+              {strengthLabel(lastElo)}, about {lastElo}. Iris watching.
+            </Text>
+          </View>
+          <Icon name="forward" size={26} color={colors.onBrass} />
+        </Pressable>
+
+        <View style={{ gap: 12 }}>
           <View
             style={{
               flexDirection: "row",
@@ -93,13 +109,18 @@ export default function Home() {
                 variant="smallStrong"
                 color={colors.brass}
                 onPress={() => router.navigate("/games")}
+                accessibilityRole="link"
               >
                 {unreviewed ? `${unreviewed} to review` : "See all"}
               </Text>
             ) : null}
           </View>
           {recent.length ? (
-            recent.map((game) => <GameCard key={game.id} game={game} />)
+            <View style={{ flexDirection: "row", gap: 12 }}>
+              {recent.map((game) => (
+                <RecentGame key={game.id} game={game} size={thumb} />
+              ))}
+            </View>
           ) : (
             <Text soft>
               Your games show up here once you’ve played one, or brought them in from chess.com.
@@ -111,23 +132,192 @@ export default function Home() {
   )
 }
 
-function Stat({ value, label }: { value: number; label: string }) {
+/** The app's mark and name, as on desktop; it stays put while the page scrolls under it. */
+function Wordmark() {
   return (
     <View
+      accessibilityRole="header"
       style={{
-        flex: 1,
-        backgroundColor: colors.well,
-        borderRadius: 14,
-        borderWidth: 1,
-        borderColor: colors.line,
-        padding: 12,
+        flexDirection: "row",
         alignItems: "center",
+        gap: 10,
+        minHeight: 44,
+        paddingBottom: 8,
+        marginHorizontal: -20,
+        paddingHorizontal: 20,
+        borderBottomWidth: 1,
+        borderColor: colors.line,
       }}
     >
-      <Text variant="title">{value}</Text>
-      <Text variant="label" soft>
-        {label}
-      </Text>
+      <Svg width={22} height={22} viewBox="0 0 24 24">
+        <Rect x={0} y={0} width={12} height={12} fill={colors.brass} />
+        <Rect x={12} y={12} width={12} height={12} fill={colors.brass} />
+        <Rect x={12} y={0} width={12} height={12} fill={colors.lineStrong} />
+        <Rect x={0} y={12} width={12} height={12} fill={colors.lineStrong} />
+      </Svg>
+      <Text style={{ fontFamily: fonts.heavy, fontSize: 20, letterSpacing: -0.2 }}>Chess</Text>
     </View>
+  )
+}
+
+/** What Iris opens with: the games streak first, since that's the habit she's keeping. */
+function irisGreeting(
+  games: DailyStreak,
+  puzzles: PuzzleStats,
+  mistakes: number,
+): { mood: IrisMood; line: string } {
+  const hour = new Date().getHours()
+  if (games.current >= 2 && !games.doneToday) {
+    return {
+      mood: "smug",
+      line: `${games.current} days in a row. Play one today or it’s gone.`,
+    }
+  }
+  if (games.doneToday && games.current >= 2) {
+    return { mood: "impressed", line: `${games.current} days running. Look at you.` }
+  }
+  if (games.doneToday) {
+    return mistakes
+      ? { mood: "smug", line: "You played today. Want to fix one of your old mistakes?" }
+      : { mood: "neutral", line: "You played today. A puzzle before you go?" }
+  }
+  if (puzzles.solvedToday) {
+    return { mood: "neutral", line: "Puzzles done. Now play a real game." }
+  }
+  if (hour < 5) return { mood: "neutral", line: "Still up? One game, then bed." }
+  if (hour < 12) return { mood: "neutral", line: "Morning. One game before the day starts?" }
+  if (hour < 18) return { mood: "neutral", line: "Hey. Fancy a game?" }
+  return { mood: "neutral", line: "Evening. Let’s play something." }
+}
+
+function StreakRow({
+  title,
+  streak,
+  empty,
+}: {
+  title: string
+  streak: DailyStreak
+  empty: string
+}) {
+  const summary = streak.current
+    ? `${streak.current}-day streak${streak.best > streak.current ? `, best ${streak.best}` : ""}`
+    : empty
+  return (
+    <View
+      accessible
+      accessibilityLabel={`${title}: ${summary}`}
+      style={{ flexDirection: "row", alignItems: "center", gap: 12 }}
+    >
+      <View style={{ flex: 1, gap: 1 }}>
+        <Text variant="bodyStrong">{title}</Text>
+        <Text variant="small" soft numberOfLines={2}>
+          {summary}
+        </Text>
+      </View>
+      <View style={{ flexDirection: "row", gap: 5 }}>
+        {streak.week.map((day, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the seven days in order
+          <View key={i} style={{ alignItems: "center", gap: 4 }}>
+            <View
+              style={{
+                width: 26,
+                height: 26,
+                borderRadius: 13,
+                backgroundColor: day.done ? colors.brass : "transparent",
+                borderWidth: day.done ? 0 : 1.5,
+                borderColor: day.today ? colors.brass : colors.lineStrong,
+                borderStyle: day.today && !day.done ? "dashed" : "solid",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              {day.done ? <Icon name="check" size={14} color={colors.onBrass} /> : null}
+            </View>
+            <Text
+              variant="label"
+              color={day.today ? colors.brass : colors.inkDim}
+              style={{ fontSize: 11, lineHeight: 13 }}
+            >
+              {day.label}
+            </Text>
+          </View>
+        ))}
+      </View>
+    </View>
+  )
+}
+
+function PuzzleCard({ mistakes, fen }: { mistakes: number; fen: string | undefined }) {
+  const kind = mistakes ? "mine" : "mix"
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={() => router.push({ pathname: "/puzzles/[kind]", params: { kind } })}
+      style={({ pressed }) => ({
+        backgroundColor: pressed ? colors.hover : colors.panel,
+        borderRadius: 22,
+        padding: 14,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 16,
+      })}
+    >
+      {fen ? <MiniBoard fen={fen} size={116} label="A position from one of your games" /> : null}
+      <View style={{ flex: 1, gap: 6, paddingVertical: fen ? 0 : 4 }}>
+        <Text style={{ fontFamily: fonts.bold, fontSize: 18, lineHeight: 23 }}>
+          {mistakes ? "Fix your mistakes" : "Today’s puzzles"}
+        </Text>
+        <Text variant="small" color={colors.inkSoft}>
+          {mistakes
+            ? `${mistakes} positions from your games where there was something better.`
+            : "They keep coming. Swipe up for the next one."}
+        </Text>
+        <View
+          style={{
+            marginTop: 4,
+            alignSelf: "flex-start",
+            minHeight: 40,
+            paddingHorizontal: 16,
+            borderRadius: 20,
+            borderWidth: 1.5,
+            borderColor: colors.brass,
+            justifyContent: "center",
+          }}
+        >
+          <Text variant="smallStrong" color={colors.brass}>
+            Solve it
+          </Text>
+        </View>
+      </View>
+    </Pressable>
+  )
+}
+
+function RecentGame({ game, size }: { game: GameRow; size: number }) {
+  const fen = useMemo(() => readPgn(game.pgn)?.chess.fen() ?? null, [game.pgn])
+  const result = resultFor(game)
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${RESULT_TEXT[result]} against ${opponentOf(game)}`}
+      onPress={() => router.push({ pathname: "/games/[id]", params: { id: game.id } })}
+      style={({ pressed }) => ({ width: size, gap: 6, opacity: pressed ? 0.8 : 1 })}
+    >
+      {fen ? (
+        <MiniBoard fen={fen} size={size} flipped={game.player === "b"} label="Final position" />
+      ) : (
+        <View
+          style={{ width: size, height: size, borderRadius: 10, backgroundColor: colors.well }}
+        />
+      )}
+      <View>
+        <Text variant="smallStrong" color={RESULT_COLOR[result]}>
+          {RESULT_TEXT[result]}
+        </Text>
+        <Text variant="label" soft numberOfLines={1} style={{ fontSize: 12 }}>
+          {opponentOf(game)}
+        </Text>
+      </View>
+    </Pressable>
   )
 }

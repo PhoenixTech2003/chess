@@ -47,6 +47,8 @@ const api: DesktopApi = {
         ipcRenderer.off("coach:text", listener)
       }
     },
+    deepseekKey: () => ipcRenderer.invoke("coach:deepseek-key"),
+    setDeepseekKey: (key) => ipcRenderer.invoke("coach:set-deepseek-key", key),
   },
   games: {
     parsePgn: (text) => ipcRenderer.invoke("games:parse-pgn", text),

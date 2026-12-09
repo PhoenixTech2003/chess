@@ -12,11 +12,14 @@ puzzles. Signed in, the library syncs between devices (setup: `docs/setup-sync.m
   with `bunx expo install`.
 - `packages/backend`: Convex functions and schema; WorkOS AuthKit component for users.
 - `packages/sync`: Legend-State library (games, reviews, puzzle attempts) synced with Convex, and
-  the email-code sign-in both apps use.
-- `packages/core`: React hooks both apps share (`useChessGame`, `usePuzzle`) and puzzle themes.
+  the email-code sign-in the apps use.
+- `packages/node`: what the desktop app runs on Node: the coach (Gemma through litert-lm),
+  PGN and chess.com import, reviewing a game with Stockfish, the local sign-in server.
+- `packages/core`: the game against Stockfish as a plain store (`createChessGame`), the React hooks
+  over it (`useChessGame`, `usePuzzle`, `useCoach`), puzzle themes and where puzzles come from.
 - `packages/engine`: UCI client over a transport: a process (`@chess/engine/node`) or a WebView.
 - `packages/game`: chess.js helpers: strength presets, clocks, piece identity for animations,
-  game outcomes. Pure TypeScript, no DOM.
+  game outcomes, board themes, replaying and summarising reviewed games. Pure TypeScript, no DOM.
 - `packages/ui`: React components and design tokens (`tokens.css`), built on ui-sdk and Motion.
 
 ## Commands

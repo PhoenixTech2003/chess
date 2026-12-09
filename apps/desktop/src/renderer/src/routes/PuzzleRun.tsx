@@ -23,13 +23,12 @@ import type { Move } from "chess.js"
 import { AnimatePresence, motion } from "motion/react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { Puzzle, PuzzleDifficulty } from "../../../shared/api"
-import { AppHeader } from "../components/AppHeader"
+import { Rail } from "../components/AppHeader"
 import { secondaryButton } from "../components/styles"
 import { library } from "../data/library"
 import { playEndSound, playMoveSound } from "../game/board-sounds"
 import { IrisSpeaker } from "../game/iris-speaker"
 import { useSettings } from "../settings"
-import { MainNav } from "./Games"
 
 type Result = "solved" | "missed" | "skipped"
 
@@ -227,8 +226,8 @@ export function PuzzleRunScreen({
   const level = DIFFICULTIES.find((item) => item.value === difficulty)?.name
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden">
-      <AppHeader end={<MainNav current="puzzles" />} />
+    <div className="flex h-screen flex-col overflow-hidden pl-22">
+      <Rail current="puzzles" />
       <main className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(340px,400px)] gap-8 px-10 pt-5 pb-6">
         <section
           aria-label="Board"

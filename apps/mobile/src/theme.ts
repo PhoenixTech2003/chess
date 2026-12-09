@@ -30,18 +30,6 @@ export const fonts = {
   pieces: "NotoSansSymbols2_400Regular",
 } as const
 
-/** Board squares: the desktop's "steel" theme. */
-export const board = {
-  light: "#c9d0db",
-  dark: "#6b7b98",
-  lightLast: "#e2cb8b",
-  darkLast: "#b0965a",
-  lightSelected: "#eac766",
-  darkSelected: "#c9a443",
-  coordOnLight: "#6b7b98",
-  coordOnDark: "#c9d0db",
-} as const
-
 export const TONE_COLOR = {
   good: colors.ok,
   muted: colors.inkFaint,

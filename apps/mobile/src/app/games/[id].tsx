@@ -1,73 +1,32 @@
 import {
-  applyTrackedMove,
+  betterMove,
+  evalText,
+  type Frame,
+  framesOf,
   type GameReview,
   type MoveRating,
-  readPgn,
-  type TrackedPiece,
-  trackPieces,
+  mistakePlies,
+  RATING_COLORS,
+  RATING_TEXT,
+  winPercent,
 } from "@chess/game"
-import { Chess, type Color, type Move, type Square } from "chess.js"
+import type { Color } from "chess.js"
 import { router, useLocalSearchParams } from "expo-router"
-import { useEffect, useMemo, useRef, useState } from "react"
-import { Alert, Pressable, ScrollView, View } from "react-native"
+import { type ComponentRef, useEffect, useMemo, useRef, useState } from "react"
+import { Alert, Pressable, ScrollView, useWindowDimensions, View } from "react-native"
+import Svg, { Circle, Line, Polygon } from "react-native-svg"
 import { Board } from "@/components/Board"
+import { BottomBar } from "@/components/BottomBar"
 import { IrisSays } from "@/components/Iris"
+import { Sheet } from "@/components/Sheet"
 import { Button, Card, IconButton, Screen, Text } from "@/components/ui"
 import { useBoardSize } from "@/components/useBoardSize"
-import { opponentOf, RESULT_TEXT, resultFor } from "@/data/games"
+import { useReviewIris } from "@/components/useReviewIris"
+import { gameTitle, opponentOf, resultText } from "@/data/games"
 import { useGame, useReview } from "@/data/hooks"
 import { library } from "@/data/library"
 import { reviewPgn } from "@/engine/engine"
-import { colors } from "@/theme"
-
-type Frame = { pieces: TrackedPiece[]; move: Move | null; check: Square | null }
-
-/** Every position of the game, so stepping through it is instant. */
-function framesOf(pgn: string): Frame[] {
-  const parsed = readPgn(pgn)
-  if (!parsed) return []
-  const replay = new Chess()
-  let pieces = trackPieces(replay)
-  const frames: Frame[] = [{ pieces, move: null, check: null }]
-  for (const move of parsed.chess.history({ verbose: true })) {
-    replay.move(move.san)
-    pieces = applyTrackedMove(pieces, move)
-    const king = replay.inCheck()
-      ? (pieces.find((piece) => piece.type === "k" && piece.color === replay.turn())?.square ??
-        null)
-      : null
-    frames.push({ pieces, move, check: king })
-  }
-  return frames
-}
-
-const RATING_TEXT: Record<MoveRating, string> = {
-  best: "Best move",
-  good: "Good move",
-  pointless: "Pointless",
-  mistake: "Mistake",
-  blunder: "Blunder",
-}
-const RATING_TONE = {
-  best: "good",
-  good: "good",
-  pointless: "muted",
-  mistake: "warn",
-  blunder: "bad",
-} as const
-const RATING_COLOR: Record<MoveRating, string> = {
-  best: "#5fae84",
-  good: colors.inkSoft,
-  pointless: "#8792a8",
-  mistake: "#d9a441",
-  blunder: "#e36a5c",
-}
-
-function evalText(cp: number): string {
-  if (Math.abs(cp) >= 9000) return cp > 0 ? "White mates" : "Black mates"
-  const pawns = (cp / 100).toFixed(1)
-  return cp > 0 ? `White +${pawns}` : cp < 0 ? `Black +${(-cp / 100).toFixed(1)}` : "Even"
-}
+import { colors, fonts } from "@/theme"
 
 export default function ReviewScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
@@ -76,8 +35,12 @@ export default function ReviewScreen() {
   const pgn = game?.pgn
   const frames = useMemo(() => (pgn ? framesOf(pgn) : []), [pgn])
   const [ply, setPly] = useState(0)
-  const size = useBoardSize(400)
+  // An unreviewed game shows the review card under the board, so the board gives it room.
+  const size = useBoardSize(review ? 400 : 520)
+  const [menu, setMenu] = useState(false)
+  const [report, setReport] = useState(false)
   const last = frames.length - 1
+  const iris = useReviewIris(review, frames, ply, game?.player ?? "w", "Tap Next mistake")
 
   if (!game) {
     return (
@@ -91,17 +54,9 @@ export default function ReviewScreen() {
   const frame = frames[ply] ?? frames[0]
   const player: Color = game.player ?? "w"
   const reviewed = review?.moves[ply - 1]
-  const arrow =
-    reviewed?.best && reviewed.rating !== "best" && reviewed.rating !== "good"
-      ? { from: reviewed.best.slice(0, 2) as Square, to: reviewed.best.slice(2, 4) as Square }
-      : null
-  const mistakes = (review?.moves ?? [])
-    .map((move, index) => ({ move, ply: index + 1 }))
-    .filter(
-      ({ move }) =>
-        move.color === player && (move.rating === "mistake" || move.rating === "blunder"),
-    )
-  const nextMistake = mistakes.find((item) => item.ply > ply) ?? mistakes[0]
+  const arrow = betterMove(review, ply)
+  const mistakes = mistakePlies(review, player)
+  const nextMistake = mistakes.find((at) => at > ply) ?? mistakes[0]
 
   function remove() {
     Alert.alert("Delete this game?", "It’s removed from your library on every device.", [
@@ -117,26 +72,61 @@ export default function ReviewScreen() {
     ])
   }
 
+  const other: Color = player === "w" ? "b" : "w"
+
+  // Moves along the top, the board in the middle, and the report and actions in drawers below.
   return (
-    <Screen edges={["top", "bottom"]} style={{ paddingHorizontal: 12, gap: 10 }}>
+    <Screen edges={["top", "bottom"]} style={{ paddingHorizontal: 12, paddingTop: 4, gap: 6 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
         <IconButton name="back" label="Back" onPress={() => router.back()} plain />
-        <View style={{ flex: 1 }}>
-          <Text variant="heading" numberOfLines={1}>
-            You vs {opponentOf(game)}
-          </Text>
-          <Text variant="small" soft numberOfLines={1}>
-            {RESULT_TEXT[resultFor(game)]} · {game.opening ?? "Unknown opening"}
-          </Text>
-        </View>
-        <IconButton name="trash" label="Delete game" onPress={remove} plain />
+        <Text variant="small" soft numberOfLines={1} style={{ flex: 1 }}>
+          {gameTitle(game)}
+        </Text>
       </View>
-
-      <ScrollView
-        contentContainerStyle={{ gap: 12, paddingBottom: 16 }}
-        showsVerticalScrollIndicator={false}
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "flex-end",
+          justifyContent: "space-between",
+          gap: 12,
+          paddingHorizontal: 4,
+        }}
       >
-        <View style={{ alignItems: "center" }}>
+        <Text style={{ fontFamily: fonts.heavy, fontSize: 30, lineHeight: 34, flexShrink: 1 }}>
+          {resultText(game)}
+        </Text>
+        {review ? (
+          <View style={{ flexDirection: "row", gap: 16 }}>
+            {(game.player ? [player, other] : (["w", "b"] as const)).map((side) => (
+              <View key={side} style={{ alignItems: "flex-end" }}>
+                <Text
+                  style={{ fontFamily: fonts.heavy, fontSize: 22, lineHeight: 26 }}
+                  color={side === player && game.player ? colors.brass : colors.ink}
+                >
+                  {Math.round(review.accuracy[side])}%
+                </Text>
+                <Text variant="small" soft>
+                  {game.player
+                    ? side === player
+                      ? "you"
+                      : opponentOf(game)
+                    : side === "w"
+                      ? "White"
+                      : "Black"}
+                </Text>
+              </View>
+            ))}
+          </View>
+        ) : (
+          <Text variant="small" soft numberOfLines={1}>
+            {game.opening ?? ""}
+          </Text>
+        )}
+      </View>
+      <MoveStrip frames={frames} review={review} ply={ply} onPick={setPly} />
+
+      <View style={{ flex: 1, justifyContent: "center", gap: 10 }}>
+        <View style={{ alignItems: "center", marginHorizontal: -12 }}>
           {frame ? (
             <Board
               size={size}
@@ -152,139 +142,236 @@ export default function ReviewScreen() {
             />
           ) : null}
         </View>
+        <Text variant="smallStrong" soft style={{ textAlign: "center" }}>
+          {ply === 0
+            ? "Start"
+            : `Move ${Math.ceil(ply / 2)}${ply % 2 ? "" : "…"} ${frame?.move?.san ?? ""}`}
+          {review ? ` · ${evalText(review.evals[ply] ?? 0)}` : ""}
+        </Text>
+        {iris ? <IrisSays {...iris} size={44} /> : <ReviewPrompt id={id} pgn={game.pgn} />}
+      </View>
 
-        <View
-          style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 }}
-        >
-          <IconButton
-            name="stepBack"
-            label="Start"
-            onPress={() => setPly(0)}
-            disabled={ply === 0}
-          />
-          <IconButton
-            name="back"
-            label="Previous move"
-            onPress={() => setPly(ply - 1)}
-            disabled={ply === 0}
-          />
-          <Text variant="smallStrong" style={{ minWidth: 90, textAlign: "center" }}>
-            {ply === 0
-              ? "Start"
-              : `Move ${Math.ceil(ply / 2)}${ply % 2 ? "" : "…"} ${frame?.move?.san ?? ""}`}
-          </Text>
-          <IconButton
-            name="forward"
-            label="Next move"
-            onPress={() => setPly(ply + 1)}
-            disabled={ply === last}
-          />
-          <IconButton
-            name="stepForward"
-            label="End"
-            onPress={() => setPly(last)}
-            disabled={ply === last}
-          />
-        </View>
+      <BottomBar
+        items={[
+          { icon: "menu", label: "Options", onPress: () => setMenu(true) },
+          { icon: "chart", label: "Report", disabled: !review, onPress: () => setReport(true) },
+          {
+            icon: "down",
+            label: ply === 0 ? "First mistake" : "Mistake",
+            primary: true,
+            disabled: nextMistake === undefined,
+            onPress: () => nextMistake !== undefined && setPly(nextMistake),
+          },
+          { icon: "back", label: "Back", disabled: ply === 0, onPress: () => setPly(ply - 1) },
+          {
+            icon: "forward",
+            label: "Forward",
+            disabled: ply === last,
+            onPress: () => setPly(ply + 1),
+          },
+        ]}
+      />
 
+      <Sheet open={menu} onClose={() => setMenu(false)}>
+        <Text variant="heading">Options</Text>
+        <Button
+          kind="secondary"
+          icon="stepBack"
+          title="Go to the start"
+          onPress={() => {
+            setPly(0)
+            setMenu(false)
+          }}
+        />
+        <Button
+          kind="secondary"
+          icon="stepForward"
+          title="Go to the end"
+          onPress={() => {
+            setPly(last)
+            setMenu(false)
+          }}
+        />
+        <Button
+          kind="danger"
+          icon="trash"
+          title="Delete this game"
+          onPress={() => {
+            setMenu(false)
+            remove()
+          }}
+        />
+      </Sheet>
+
+      <Sheet open={report && !!review} onClose={() => setReport(false)}>
         {review ? (
-          <>
-            <IrisSays {...irisFor(review, ply, player)} />
-            <View style={{ flexDirection: "row", gap: 8 }}>
-              {nextMistake ? (
-                <Button
-                  small
-                  title={ply === 0 ? "First mistake" : "Next mistake"}
-                  style={{ flex: 1 }}
-                  onPress={() => setPly(nextMistake.ply)}
-                />
-              ) : null}
-              <Card style={{ flex: 1, padding: 10, gap: 0, alignItems: "center" }}>
-                <Text variant="label" soft>
-                  {evalText(review.evals[ply] ?? 0)}
-                </Text>
-              </Card>
-            </View>
-            <Accuracy review={review} player={player} opponent={opponentOf(game)} />
-            <MoveGrid frames={frames} review={review} ply={ply} onPick={setPly} />
-          </>
-        ) : (
-          <ReviewPrompt id={id} pgn={game.pgn} />
-        )}
-      </ScrollView>
+          <Report
+            review={review}
+            player={game.player}
+            names={{
+              w: game.player === "w" ? "You" : game.white,
+              b: game.player === "b" ? "You" : game.black,
+            }}
+            ply={ply}
+            onPick={setPly}
+          />
+        ) : null}
+      </Sheet>
     </Screen>
   )
 }
 
-function irisFor(review: GameReview, ply: number, player: Color) {
-  const move = review.moves[ply - 1]
-  if (!move) {
-    return {
-      mood: "neutral" as const,
-      tag: null,
-      line: `You played at *${Math.round(review.accuracy[player])}%* this game. Tap Next mistake and I’ll show you where it went.`,
-    }
-  }
-  const mine = move.color === player
-  const tag = { text: RATING_TEXT[move.rating], tone: RATING_TONE[move.rating] }
-  if (move.rating === "best" || move.rating === "good") {
-    return {
-      mood: mine ? ("impressed" as const) : ("neutral" as const),
-      tag,
-      line: mine ? "That’s the one. Nicely done." : "Fair move from them.",
-    }
-  }
-  if (!mine) return { mood: "smug" as const, tag, line: "They slipped here. Did you catch it?" }
-  return {
-    mood: move.rating === "blunder" ? ("alarmed" as const) : ("disappointed" as const),
-    tag,
-    line: "Mmm, the gold arrow was better here.",
-  }
-}
+const RATINGS: MoveRating[] = ["best", "good", "pointless", "mistake", "blunder"]
 
-function Accuracy({
+/** How the game went: White's chances over time, then each side's accuracy and move ratings. */
+function Report({
   review,
   player,
-  opponent,
+  names,
+  ply,
+  onPick,
 }: {
   review: GameReview
-  player: Color
-  opponent: string
+  player: Color | null
+  names: Record<Color, string>
+  ply: number
+  onPick: (ply: number) => void
 }) {
-  const other: Color = player === "w" ? "b" : "w"
+  const { width: screen } = useWindowDimensions()
+  const width = screen - 40
+  const height = 80
+  const { evals } = review
+  const x = (i: number) => (evals.length > 1 ? (i / (evals.length - 1)) * width : 0)
+  const y = (cp: number) => ((100 - winPercent(cp)) / 100) * height
+  const area = `0,${height} ${evals.map((cp, i) => `${x(i).toFixed(1)},${y(cp).toFixed(1)}`).join(" ")} ${width},${height}`
+  const sides: Color[] = player === "b" ? ["b", "w"] : ["w", "b"]
+
   return (
-    <View style={{ flexDirection: "row", gap: 10 }}>
-      {[
-        { name: "You", value: review.accuracy[player] },
-        { name: opponent, value: review.accuracy[other] },
-      ].map((side) => (
-        <Card key={side.name} style={{ flex: 1, padding: 12, gap: 2, alignItems: "center" }}>
-          <Text variant="title">{Math.round(side.value)}%</Text>
-          <Text variant="label" soft numberOfLines={1}>
-            {side.name}
-          </Text>
-        </Card>
+    <>
+      <View
+        style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between" }}
+      >
+        <Text variant="heading">How it went</Text>
+        <Text variant="small" soft>
+          {evalText(evals[ply] ?? 0)}
+        </Text>
+      </View>
+      <Pressable
+        accessibilityLabel="White’s winning chances over the game. Tap to jump to a move."
+        onPress={(event) =>
+          onPick(Math.round((event.nativeEvent.locationX / width) * (evals.length - 1)))
+        }
+      >
+        <Svg
+          width={width}
+          height={height}
+          style={{ borderRadius: 8, backgroundColor: colors.sunk }}
+        >
+          <Polygon points={area} fill="#c9d0db" />
+          <Line
+            x1={0}
+            y1={height / 2}
+            x2={width}
+            y2={height / 2}
+            stroke="#6b7b98"
+            strokeDasharray="4 4"
+          />
+          {review.moves.map((move, i) =>
+            (move.rating === "mistake" || move.rating === "blunder") &&
+            (!player || move.color === player) ? (
+              <Circle
+                // biome-ignore lint/suspicious/noArrayIndexKey: a move's place is its identity
+                key={i}
+                cx={x(i + 1)}
+                cy={y(evals[i + 1] ?? 0)}
+                r={4}
+                fill={RATING_COLORS[move.rating]}
+              />
+            ) : null,
+          )}
+          <Line x1={x(ply)} y1={0} x2={x(ply)} y2={height} stroke={colors.brass} strokeWidth={2} />
+        </Svg>
+      </Pressable>
+      <View style={{ gap: 6 }}>
+        <View style={{ flexDirection: "row" }}>
+          <View style={{ flex: 1 }} />
+          {sides.map((side) => (
+            <Text
+              key={side}
+              variant="smallStrong"
+              numberOfLines={1}
+              style={{ width: 96, textAlign: "right" }}
+            >
+              {names[side]}
+            </Text>
+          ))}
+        </View>
+        <ReportRow
+          label="Accuracy"
+          values={sides.map((side) => `${Math.round(review.accuracy[side])}%`)}
+        />
+        {RATINGS.map((rating) => (
+          <ReportRow
+            key={rating}
+            label={RATING_TEXT[rating]}
+            color={RATING_COLORS[rating]}
+            values={sides.map((side) =>
+              String(
+                review.moves.filter((move) => move.color === side && move.rating === rating).length,
+              ),
+            )}
+          />
+        ))}
+      </View>
+    </>
+  )
+}
+
+function ReportRow({ label, values, color }: { label: string; values: string[]; color?: string }) {
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center" }}>
+      <Text variant="small" color={color} style={{ flex: 1 }}>
+        {label}
+      </Text>
+      {values.map((value, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: one column per side
+        <Text key={i} variant="smallStrong" style={{ width: 96, textAlign: "right" }}>
+          {value}
+        </Text>
       ))}
     </View>
   )
 }
 
-function MoveGrid({
+/** The moves in one scrolling row, coloured by rating, kept on the current one. */
+function MoveStrip({
   frames,
   review,
   ply,
   onPick,
 }: {
   frames: Frame[]
-  review: GameReview
+  review: GameReview | null
   ply: number
   onPick: (ply: number) => void
 }) {
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null)
+  const offsets = useRef<number[]>([])
+  useEffect(() => {
+    const x = offsets.current[ply] ?? 0
+    scroll.current?.scrollTo({ x: Math.max(0, x - 60), animated: true })
+  }, [ply])
   return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+    <ScrollView
+      ref={scroll}
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      style={{ flexGrow: 0 }}
+      contentContainerStyle={{ gap: 6, alignItems: "center", paddingHorizontal: 4 }}
+    >
       {frames.slice(1).map((frame, index) => {
         const at = index + 1
-        const rating = review.moves[index]?.rating ?? "good"
+        const rating = review?.moves[index]?.rating ?? "good"
         const on = at === ply
         return (
           <Pressable
@@ -293,8 +380,11 @@ function MoveGrid({
             accessibilityRole="button"
             accessibilityLabel={`${frame.move?.san}, ${RATING_TEXT[rating]}`}
             onPress={() => onPick(at)}
+            onLayout={(event) => {
+              offsets.current[at] = event.nativeEvent.layout.x
+            }}
             style={{
-              minHeight: 34,
+              minHeight: 32,
               paddingHorizontal: 9,
               borderRadius: 8,
               justifyContent: "center",
@@ -304,17 +394,17 @@ function MoveGrid({
                 ? colors.brass
                 : rating === "good"
                   ? colors.line
-                  : RATING_COLOR[rating],
+                  : RATING_COLORS[rating],
             }}
           >
-            <Text variant="smallStrong" color={on ? colors.onBrass : RATING_COLOR[rating]}>
+            <Text variant="smallStrong" color={on ? colors.onBrass : RATING_COLORS[rating]}>
               {index % 2 === 0 ? `${index / 2 + 1}. ` : ""}
               {frame.move?.san}
             </Text>
           </Pressable>
         )
       })}
-    </View>
+    </ScrollView>
   )
 }
 

@@ -20,4 +20,7 @@ export function useOwnPuzzles() {
   return useValue(() => library.ownPuzzles())
 }
 
+/** The person's daily streaks: games played and puzzles solved. */
+export const useStreaks = () => useValue(() => library.streaks())
+
 export const useSyncStatus = () => useValue(() => library.syncStatus())

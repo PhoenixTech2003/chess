@@ -24,6 +24,8 @@ export type SearchRequest = {
   moves: readonly string[]
   /** Fixed thinking time when the game is untimed. */
   movetimeMs?: number
+  /** Search to this depth instead of for a fixed time (analysis only). */
+  depth?: number
   clock?: { wtime: number; btime: number; winc: number; binc: number }
 }
 
@@ -113,7 +115,7 @@ export class UciEngine {
     return move
   }
 
-  /** Searches for a fixed time and returns the best move with the score of the last full line. */
+  /** Searches for a fixed time (or to `depth`) and returns the best move with the score of the last full line. */
   async analyse(request: SearchRequest): Promise<Analysis> {
     this.setPosition(request)
     let score: EngineScore = { cp: 0 }
@@ -127,7 +129,9 @@ export class UciEngine {
       }
       return line.startsWith("bestmove")
     }, null)
-    this.send(`go movetime ${request.movetimeMs ?? 300}`)
+    this.send(
+      request.depth ? `go depth ${request.depth}` : `go movetime ${request.movetimeMs ?? 300}`,
+    )
     const move = (await done).split(/\s+/)[1]
     const bestMove = move && move !== "(none)" ? move : null
     return { bestMove, score, pv: bestMove && pv[0] !== bestMove ? [bestMove] : pv }

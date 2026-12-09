@@ -10,6 +10,7 @@ const PATHS = {
   plus: "M12 5v14M5 12h14",
   back: "m15 18-6-6 6-6",
   forward: "m9 18 6-6-6-6",
+  play: "M8 5.5v13a.5.5 0 0 0 .77.42l10-6.5a.5.5 0 0 0 0-.84l-10-6.5A.5.5 0 0 0 8 5.5z",
   up: "m18 15-6-6-6 6",
   down: "m6 9 6 6 6-6",
   close: "M6 6l12 12M18 6 6 18",
@@ -26,6 +27,8 @@ const PATHS = {
   check: "m5 12 5 5 9-10",
   stepBack: "m14 18-6-6 6-6M6 6v12",
   stepForward: "m10 18 6-6-6-6M18 6v12",
+  menu: "M4 6h16M4 12h16M4 18h16",
+  chart: "M4 20h16M5 16l5-6 3 3 6-8",
 } as const
 
 export type IconName = keyof typeof PATHS
@@ -34,15 +37,19 @@ export function Icon({
   name,
   size = 22,
   color = colors.ink,
+  filled = false,
 }: {
   name: IconName
   size?: number
   color?: string
+  /** Fills the shape too, for solid icons like play. */
+  filled?: boolean
 }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
       <Path
         d={PATHS[name]}
+        fill={filled ? color : "none"}
         stroke={color}
         strokeWidth={2}
         strokeLinecap="round"

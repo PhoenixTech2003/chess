@@ -5,64 +5,33 @@ import {
   PUZZLE_KINDS,
   type PuzzleKind,
   puzzleIris,
+  puzzleSource,
   THEME_WORDS,
   themeInfo,
   usePuzzle,
 } from "@chess/core"
-import { lichessPuzzle, type Puzzle, type PuzzleDifficulty } from "@chess/game"
+import type { Puzzle, PuzzleDifficulty } from "@chess/game"
 import { useValue } from "@legendapp/state/react"
 import * as Haptics from "expo-haptics"
 import { router, useLocalSearchParams } from "expo-router"
 import { useCallback, useEffect, useRef, useState } from "react"
-import { Linking, ScrollView, View } from "react-native"
+import { Linking, ScrollView, useWindowDimensions, View } from "react-native"
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler"
-import Animated, { SlideInDown, SlideInUp, SlideOutDown, SlideOutUp } from "react-native-reanimated"
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated"
 import { scheduleOnRN } from "react-native-worklets"
 import { Board } from "@/components/Board"
+import { BottomBar } from "@/components/BottomBar"
 import { IrisSays } from "@/components/Iris"
 import { Sheet } from "@/components/Sheet"
 import { Button, IconButton, Screen, Text } from "@/components/ui"
 import { useBoardSize } from "@/components/useBoardSize"
 import { library } from "@/data/library"
 import { settings$ } from "@/data/settings"
-import { colors } from "@/theme"
-
-/** Where the next puzzle comes from. Lichess puzzles are fetched one at a time, two ahead. */
-function puzzleSource(kind: PuzzleKind, difficulty: PuzzleDifficulty) {
-  if (kind === "mine") {
-    let list: Puzzle[] | null = null
-    let at = 0
-    return async () => {
-      if (!list) {
-        const solved = new Set(library.puzzleStats().solvedIds)
-        const shuffled = library.ownPuzzles().sort(() => Math.random() - 0.5)
-        list = [
-          ...shuffled.filter((p) => !solved.has(p.id)),
-          ...shuffled.filter((p) => solved.has(p.id)),
-        ]
-      }
-      const next = list[at++ % Math.max(1, list.length)]
-      if (!next)
-        throw new Error("No mistakes to practise yet. Review a game first, then come back.")
-      return next
-    }
-  }
-  let chain: Promise<unknown> = Promise.resolve()
-  const queue: Promise<Puzzle>[] = []
-  const request = () => {
-    const puzzle = chain.then(() =>
-      lichessPuzzle(kind, difficulty, { "user-agent": "Chess phone app" }),
-    )
-    chain = puzzle.catch(() => undefined)
-    puzzle.catch(() => undefined)
-    return puzzle
-  }
-  return () => {
-    const next = queue.shift() ?? request()
-    while (queue.length < 2) queue.push(request())
-    return next
-  }
-}
 
 const one = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value)
 
@@ -77,12 +46,13 @@ export default function PuzzleRun() {
     DIFFICULTIES.find((item) => item.value === one(params.difficulty))?.value ?? "normal"
   const haptics = useValue(settings$.haptics)
   const showTargets = useValue(settings$.showTargets)
-  const size = useBoardSize(360)
+  const size = useBoardSize(340)
 
-  const [nextPuzzle] = useState(() => puzzleSource(kind, difficulty))
+  const [nextPuzzle] = useState(() =>
+    puzzleSource(kind, difficulty, { library, userAgent: "Chess phone app" }),
+  )
   // Every puzzle this run has shown, and which one is on the board, so swiping down goes back.
   const [seen, setSeen] = useState<{ list: Puzzle[]; at: number }>({ list: [], at: -1 })
-  const [direction, setDirection] = useState<"next" | "previous">("next")
   const seenRef = useRef(seen)
   seenRef.current = seen
   const puzzle = seen.list[seen.at] ?? null
@@ -98,7 +68,6 @@ export default function PuzzleRun() {
     clearTimeout(autoNext.current)
     if (loading.current) return
     setError(null)
-    setDirection("next")
     const { list, at } = seenRef.current
     if (at < list.length - 1) {
       setSeen({ list, at: at + 1 })
@@ -122,7 +91,6 @@ export default function PuzzleRun() {
     const { list, at } = seenRef.current
     if (at <= 0) return
     setError(null)
-    setDirection("previous")
     setSeen({ list, at: at - 1 })
     setSeed((value) => value + 1)
   }, [])
@@ -132,6 +100,8 @@ export default function PuzzleRun() {
     return () => clearTimeout(autoNext.current)
   }, [advance])
 
+  // Solving moves on by itself; the slide is set up further down, after the board's gestures.
+  const slideRef = useRef<(to: "next" | "previous") => void>(() => {})
   const game = usePuzzle(puzzle, {
     onMove: () => haptics && void Haptics.selectionAsync(),
     onWrong: () =>
@@ -143,20 +113,75 @@ export default function PuzzleRun() {
         setSolved((value) => value + 1)
         if (haptics) void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
         // A solved puzzle slides away by itself; a missed one waits so the answer can sink in.
-        autoNext.current = setTimeout(() => void advance(), 1400)
+        autoNext.current = setTimeout(() => slideRef.current("next"), 1400)
       }
     },
   })
 
-  // Swiping up on the panel below the board is the next puzzle; down goes back.
+  // Like a feed: the puzzle follows a vertical swipe, then slides away for the next or previous
+  // one, or settles back. Buttons and solving slide the same way.
+  const { height: screenHeight } = useWindowDimensions()
+  const offset = useSharedValue(0)
+  const dragging = useSharedValue(-1)
+  const canGoBack = useSharedValue(false)
+  useEffect(() => {
+    canGoBack.value = seen.at > 0
+  }, [seen.at, canGoBack])
+  const cameFrom = useRef<"next" | "previous">("next")
+
+  const change = useCallback(
+    (to: "next" | "previous") => {
+      cameFrom.current = to
+      if (to === "next") void advance()
+      else previous()
+    },
+    [advance, previous],
+  )
+  const slide = useCallback(
+    (to: "next" | "previous") => {
+      clearTimeout(autoNext.current)
+      if (loading.current || (to === "previous" && seenRef.current.at <= 0)) {
+        offset.value = withTiming(0, { duration: 220, easing: Easing.out(Easing.cubic) })
+        return
+      }
+      offset.value = withTiming(
+        to === "next" ? -screenHeight : screenHeight,
+        { duration: 200, easing: Easing.in(Easing.cubic) },
+        (finished) => {
+          if (finished) scheduleOnRN(change, to)
+        },
+      )
+    },
+    [offset, screenHeight, change],
+  )
+  // Whatever comes next (a puzzle, or an error) slides in from the side the last one left by.
+  useEffect(() => {
+    if (seed === 0 && !error) return
+    offset.value = cameFrom.current === "next" ? screenHeight : -screenHeight
+    offset.value = withTiming(0, { duration: 260, easing: Easing.out(Easing.cubic) })
+  }, [seed, error, offset, screenHeight])
+
   const swipe = usePanGesture({
-    activeOffsetY: [-24, 24],
+    activeOffsetY: [-12, 12],
+    failOffsetX: [-24, 24],
+    onUpdate: (event) => {
+      "worklet"
+      if (dragging.value >= 0) return
+      const down = event.translationY > 0
+      // Nothing before the first puzzle: the pull gives a little, then resists.
+      offset.value = down && !canGoBack.value ? event.translationY / 4 : event.translationY
+    },
     onDeactivate: (event) => {
       "worklet"
-      if (event.translationY < -60) scheduleOnRN(advance)
-      else if (event.translationY > 60) scheduleOnRN(previous)
+      if (dragging.value >= 0) return
+      const pull = event.translationY + event.velocityY * 0.15
+      if (pull < -120) scheduleOnRN(slide, "next")
+      else if (pull > 120 && canGoBack.value) scheduleOnRN(slide, "previous")
+      else offset.value = withTiming(0, { duration: 220, easing: Easing.out(Easing.cubic) })
     },
   })
+  slideRef.current = slide
+  const moving = useAnimatedStyle(() => ({ transform: [{ translateY: offset.value }] }))
 
   const iris = error
     ? { mood: "disappointed" as const, tag: null, line: error }
@@ -175,11 +200,9 @@ export default function PuzzleRun() {
     .slice(0, 3)
     .join(", ")
   const done = game.status === "solved" || game.status === "finished"
-  const enter = direction === "next" ? SlideInDown : SlideInUp
-  const exit = direction === "next" ? SlideOutUp : SlideOutDown
 
   return (
-    <Screen edges={["top", "bottom"]} style={{ paddingHorizontal: 12, gap: 10 }}>
+    <Screen edges={["top", "bottom"]} style={{ paddingHorizontal: 12, paddingTop: 4, gap: 0 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
         <IconButton name="back" label="Choose other puzzles" onPress={() => router.back()} plain />
         <View style={{ flex: 1 }}>
@@ -193,107 +216,86 @@ export default function PuzzleRun() {
         <IconButton
           name="up"
           label="Previous puzzle"
-          onPress={previous}
+          onPress={() => slide("previous")}
           disabled={seen.at <= 0}
           plain
         />
-        <IconButton name="down" label="Next puzzle" onPress={() => void advance()} plain />
+        <IconButton name="down" label="Next puzzle" onPress={() => slide("next")} plain />
       </View>
-
-      <View style={{ height: size, alignItems: "center", overflow: "hidden" }}>
-        <Animated.View
-          key={puzzle?.id ?? "waiting"}
-          entering={enter.springify().damping(20)}
-          exiting={exit.duration(220)}
-        >
-          <Board
-            size={size}
-            pieces={game.pieces}
-            orientation={game.solver}
-            selected={game.selected}
-            targets={showTargets ? game.targets : []}
-            lastMove={game.lastMove}
-            check={game.check}
-            droppedId={game.droppedId}
-            arrow={game.arrow}
-            canDrag={(piece) => game.canPlay && piece.color === game.solver}
-            onSquarePress={game.pressSquare}
-            onPieceDrop={game.dropPiece}
-          />
-        </Animated.View>
-      </View>
-
-      {game.moves.total > 1 ? (
-        <View
-          style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 }}
-        >
-          <IconButton
-            name="back"
-            label="Move back"
-            onPress={game.back}
-            disabled={game.moves.at === 0}
-          />
-          <Text variant="smallStrong" style={{ minWidth: 100, textAlign: "center" }}>
-            {game.moves.at === 0 ? "Start" : `Move ${game.moves.at} of ${game.moves.total}`}
-          </Text>
-          <IconButton
-            name="forward"
-            label="Move forward"
-            onPress={game.forward}
-            disabled={!game.moves.looking}
-          />
-          {game.moves.looking ? (
-            <Button small kind="ghost" title="Back to the puzzle" onPress={game.toLive} />
-          ) : null}
-        </View>
-      ) : null}
 
       <GestureDetector gesture={swipe}>
-        <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 12 }}>
-          <IrisSays {...iris} />
-          {puzzle ? (
-            <Text variant="small" soft onPress={() => setDetails(true)}>
-              {game.solver === "w" ? "White" : "Black"} to move · Rated {puzzle.rating}
-              {themes ? ` · ${themes}` : ""} ·{" "}
-              <Text variant="smallStrong" color={colors.brass}>
-                More
-              </Text>
-            </Text>
-          ) : null}
-          <View style={{ flexDirection: "row", gap: 8 }}>
-            {done || error ? (
-              <Button
-                title="Next puzzle"
-                style={{ flex: 1 }}
-                icon="down"
-                onPress={() => void advance()}
+        <View style={{ flex: 1, overflow: "hidden", marginHorizontal: -12 }}>
+          <Animated.View
+            style={[{ flex: 1, justifyContent: "center", gap: 12, paddingHorizontal: 12 }, moving]}
+          >
+            {/* Her bubble and the line under it keep one size, so the board never shifts. */}
+            <View style={{ gap: 8 }}>
+              <IrisSays {...iris} size={44} fixed />
+              {puzzle ? (
+                <Text variant="small" soft numberOfLines={1} style={{ textAlign: "center" }}>
+                  {game.moves.looking
+                    ? `Move ${game.moves.at} of ${game.moves.total}. Tap the board to return.`
+                    : `${game.solver === "w" ? "White" : "Black"} to move · Rated ${puzzle.rating}${themes ? ` · ${themes}` : ""}`}
+                </Text>
+              ) : (
+                <Text variant="small"> </Text>
+              )}
+            </View>
+            <View style={{ height: size, alignItems: "center", marginHorizontal: -12 }}>
+              <Board
+                key={puzzle?.id ?? "waiting"}
+                size={size}
+                pieces={game.pieces}
+                orientation={game.solver}
+                selected={game.selected}
+                targets={showTargets ? game.targets : []}
+                lastMove={game.lastMove}
+                check={game.check}
+                droppedId={game.droppedId}
+                arrow={game.arrow}
+                canDrag={(piece) => game.canPlay && piece.color === game.solver}
+                onSquarePress={game.pressSquare}
+                onPieceDrop={game.dropPiece}
+                alongside={swipe}
+                dragging={dragging}
               />
-            ) : (
-              <>
-                <Button
-                  title={hintLabel(game.hint)}
-                  kind="secondary"
-                  icon="bulb"
-                  style={{ flex: 1 }}
-                  disabled={!game.canPlay || game.hint >= 3}
-                  onPress={game.giveHint}
-                />
-                <Button
-                  title="Show me"
-                  kind="secondary"
-                  icon="eye"
-                  style={{ flex: 1 }}
-                  disabled={!game.canPlay}
-                  onPress={game.showSolution}
-                />
-              </>
-            )}
-          </View>
-          <Text variant="label" soft style={{ textAlign: "center" }}>
-            Swipe up here for the next puzzle, down for the last one.
-          </Text>
-        </ScrollView>
+            </View>
+          </Animated.View>
+        </View>
       </GestureDetector>
+
+      <BottomBar
+        items={[
+          { icon: "menu", label: "Options", onPress: () => setDetails(true) },
+          {
+            icon: "bulb",
+            label: hintLabel(game.hint),
+            disabled: !game.canPlay || game.hint >= 3,
+            onPress: game.giveHint,
+          },
+          done || error
+            ? { icon: "down", label: "Next", primary: true, onPress: () => slide("next") }
+            : {
+                icon: "eye",
+                label: "Show me",
+                primary: true,
+                disabled: !game.canPlay,
+                onPress: game.showSolution,
+              },
+          {
+            icon: "back",
+            label: "Back",
+            disabled: game.moves.total === 0 || game.moves.at === 0,
+            onPress: game.back,
+          },
+          {
+            icon: "forward",
+            label: "Forward",
+            disabled: !game.moves.looking,
+            onPress: game.forward,
+          },
+        ]}
+      />
 
       <Sheet open={details && !!puzzle} onClose={() => setDetails(false)}>
         <Text variant="heading">About this puzzle</Text>
@@ -316,7 +318,11 @@ export default function PuzzleRun() {
             <Button
               kind="secondary"
               title="Open on Lichess"
-              onPress={() => void Linking.openURL(`https://lichess.org/training/${puzzle.id}`)}
+              onPress={() =>
+                void Linking.openURL(
+                  `https://lichess.org/training/${puzzle.id.replace(/^lichess:/, "")}`,
+                )
+              }
             />
           ) : null}
         </ScrollView>

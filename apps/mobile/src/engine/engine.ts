@@ -1,6 +1,12 @@
 import type { GameEngine } from "@chess/core"
 import { UciEngine } from "@chess/engine"
-import { buildReview, type GameReview, type PositionAnalysis, readPgn } from "@chess/game"
+import {
+  buildReview,
+  type GameReview,
+  type PositionAnalysis,
+  REVIEW_DEPTH,
+  readPgn,
+} from "@chess/game"
 import { webTransport } from "./host"
 
 // Phones get one thread and a small hash: the lite engine is still far stronger than anyone.
@@ -55,9 +61,33 @@ export async function reviewPgn(
     const result = await engine.analyse({
       start: "startpos",
       moves: moves.slice(0, i).map((move) => move.lan),
-      movetimeMs: 300,
+      depth: REVIEW_DEPTH,
     })
     positions.push(result)
   }
   return buildReview(moves, positions)
+}
+
+const analyses = new Map<string, PositionAnalysis>()
+let queue: Promise<unknown> = Promise.resolve()
+
+/** Stockfish's quick look (250 ms) at a position, for Iris. One at a time, remembered. */
+export function analysePosition(moves: readonly string[]): Promise<PositionAnalysis> {
+  const key = moves.join(" ")
+  const cached = analyses.get(key)
+  if (cached) return Promise.resolve(cached)
+  const job = queue.then(async () => {
+    const again = analyses.get(key)
+    if (again) return again
+    const engine = await analyst.get()
+    const result = await engine.analyse({ start: "startpos", moves, movetimeMs: 250 })
+    analyses.set(key, result)
+    if (analyses.size > 300) {
+      const oldest = analyses.keys().next().value
+      if (oldest !== undefined) analyses.delete(oldest)
+    }
+    return result
+  })
+  queue = job.catch(() => undefined)
+  return job
 }

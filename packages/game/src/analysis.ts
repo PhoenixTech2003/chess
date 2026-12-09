@@ -18,9 +18,12 @@ export type GameReview = {
   /** White's score in centipawns, for the start and after every move. */
   evals: number[]
   moves: ReviewedMove[]
-  /** Average move accuracy, 0 to 100, for each side. */
+  /** Each side's game accuracy, 0 to 100, averaged the way Lichess does (see `gameAccuracy`). */
   accuracy: { w: number; b: number }
 }
+
+/** How deep Stockfish searches each position when reviewing a game. */
+export const REVIEW_DEPTH = 18
 
 /** White's chance of winning, 0 to 100, from its score: the curve chess.com and Lichess use. */
 export function winPercent(cp: number): number {
@@ -31,6 +34,50 @@ export function winPercent(cp: number): number {
 export function moveAccuracy(winBefore: number, winAfter: number): number {
   const lost = Math.max(0, winBefore - winAfter)
   return Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * lost) - 3.1669))
+}
+
+const mean = (values: readonly number[]) =>
+  values.reduce((sum, value) => sum + value, 0) / values.length
+
+const standardDeviation = (values: readonly number[]) => {
+  const average = mean(values)
+  return Math.sqrt(mean(values.map((value) => (value - average) ** 2)))
+}
+
+/**
+ * Each side's game accuracy from White's winning chance before every move and at the end,
+ * following Lichess: each move is weighted by how volatile the game was around it (the standard
+ * deviation of the winning chance in a sliding window), and the weighted mean is averaged with
+ * the harmonic mean, so a few big mistakes pull the score down more than a plain average would.
+ */
+export function gameAccuracy(whiteWin: readonly number[]): { w: number; b: number } {
+  const moves = whiteWin.length - 1
+  const size = Math.max(2, Math.min(8, Math.floor(moves / 10)))
+  const windows = [
+    ...Array.from({ length: Math.min(size - 2, moves) }, () => whiteWin.slice(0, size)),
+    ...Array.from({ length: Math.max(0, whiteWin.length - size + 1) }, (_, i) =>
+      whiteWin.slice(i, i + size),
+    ),
+  ]
+  const scored: Record<Color, { accuracy: number; weight: number }[]> = { w: [], b: [] }
+  for (let i = 0; i < moves; i++) {
+    const color: Color = i % 2 === 0 ? "w" : "b"
+    const own = (win: number) => (color === "w" ? win : 100 - win)
+    scored[color].push({
+      accuracy: moveAccuracy(own(whiteWin[i] ?? 50), own(whiteWin[i + 1] ?? 50)),
+      weight: Math.max(0.5, Math.min(12, standardDeviation(windows[i] ?? whiteWin))),
+    })
+  }
+  const side = (list: { accuracy: number; weight: number }[]) => {
+    if (!list.length) return 0
+    const weighted =
+      list.reduce((sum, move) => sum + move.accuracy * move.weight, 0) /
+      list.reduce((sum, move) => sum + move.weight, 0)
+    // A move at 0% makes the harmonic mean 0, as on Lichess.
+    const harmonic = list.length / list.reduce((sum, move) => sum + 1 / move.accuracy, 0)
+    return Math.round((weighted + harmonic) / 2)
+  }
+  return { w: side(scored.w), b: side(scored.b) }
 }
 
 const whiteCp = (score: Score, turn: Color) => (turn === "w" ? 1 : -1) * scoreToCp(score)
@@ -45,7 +92,6 @@ export function buildReview(
 ): GameReview {
   if (positions.length !== moves.length + 1) throw new Error("Need one analysis per position")
   const evals = positions.map((position, i) => whiteCp(position.score, i % 2 === 0 ? "w" : "b"))
-  const scores: Record<Color, number[]> = { w: [], b: [] }
   const reviewed = moves.map((move, i) => {
     const before = positions[i] as PositionAnalysis
     const after = positions[i + 1] as PositionAnalysis
@@ -55,10 +101,6 @@ export function buildReview(
       before: before.score,
       after: after.score,
     })
-    const sign = move.color === "w" ? 1 : -1
-    scores[move.color].push(
-      moveAccuracy(winPercent(sign * (evals[i] ?? 0)), winPercent(sign * (evals[i + 1] ?? 0))),
-    )
     return {
       san: move.san,
       lan: move.lan,
@@ -68,9 +110,7 @@ export function buildReview(
       best: before.bestMove,
     }
   })
-  const mean = (values: number[]) =>
-    values.length ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length) : 0
-  return { evals, moves: reviewed, accuracy: { w: mean(scores.w), b: mean(scores.b) } }
+  return { evals, moves: reviewed, accuracy: gameAccuracy(evals.map(winPercent)) }
 }
 
 /** Splits a PGN file holding many games into one PGN per game. */

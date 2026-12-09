@@ -1,9 +1,17 @@
-import { type MoveRating, RATING_MARK, type TrackedPiece } from "@chess/game"
+import {
+  BOARD_HIGHLIGHTS,
+  BOARD_THEMES,
+  type MoveRating,
+  RATING_MARK,
+  type TrackedPiece,
+} from "@chess/game"
+import { useValue } from "@legendapp/state/react"
 import type { Color, PieceSymbol, Square } from "chess.js"
 import { useEffect } from "react"
 import { View } from "react-native"
 import {
   GestureDetector,
+  type PanGesture,
   useExclusiveGestures,
   usePanGesture,
   useTapGesture,
@@ -16,21 +24,14 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated"
-import Svg, { Circle, Line, Polygon } from "react-native-svg"
+import Svg, { Circle, Line, Polygon, SvgXml } from "react-native-svg"
 import { scheduleOnRN } from "react-native-worklets"
-import { board, colors, fonts } from "@/theme"
+import { settings$ } from "@/data/settings"
+import { colors, fonts } from "@/theme"
+import { PIECE_SVGS } from "./pieces"
 import { Text } from "./ui"
 
 const FILES = "abcdefgh"
-// U+FE0E keeps iOS from drawing these as emoji.
-const GLYPHS: Record<PieceSymbol, string> = {
-  k: "♚︎",
-  q: "♛︎",
-  r: "♜︎",
-  b: "♝︎",
-  n: "♞︎",
-  p: "♟︎",
-}
 const NAMES: Record<PieceSymbol, string> = {
   k: "king",
   q: "queen",
@@ -80,6 +81,10 @@ export type BoardProps = {
   canDrag?: (piece: TrackedPiece) => boolean
   onSquarePress?: (square: Square) => void
   onPieceDrop?: (from: Square, to: Square) => void
+  /** A gesture around the board that runs alongside piece dragging, like swiping puzzles. */
+  alongside?: PanGesture
+  /** Set to the dragged piece's square index while one is dragged, else -1. */
+  dragging?: SharedValue<number>
 }
 
 /** The board: tap a piece then a square, or drag it. Pieces slide between squares. */
@@ -97,9 +102,15 @@ export function Board({
   canDrag,
   onSquarePress,
   onPieceDrop,
+  alongside,
+  dragging,
 }: BoardProps) {
+  const theme = useValue(settings$.boardTheme)
+  // Settings saved before themes existed have none, so steel is the fallback.
+  const board = { ...(BOARD_THEMES[theme] ?? BOARD_THEMES.steel), ...BOARD_HIGHLIGHTS }
   const cell = size / 8
-  const dragFrom = useSharedValue(-1)
+  const ownDragFrom = useSharedValue(-1)
+  const dragFrom = dragging ?? ownDragFrom
   const dragX = useSharedValue(0)
   const dragY = useSharedValue(0)
   const draggable = useSharedValue<boolean[]>([])
@@ -134,6 +145,7 @@ export function Board({
   })
   const pan = usePanGesture({
     minDistance: 6,
+    simultaneousWith: alongside,
     onBegin: (event) => {
       "worklet"
       const index = Math.floor(event.y / cell) * 8 + Math.floor(event.x / cell)
@@ -189,10 +201,18 @@ export function Board({
           }}
         >
           {col === 0 ? (
-            <Coord text={square[1] ?? ""} dark={dark} style={{ left: 3, top: 1 }} />
+            <Coord
+              text={square[1] ?? ""}
+              color={dark ? board.coordOnDark : board.coordOnLight}
+              style={{ left: 3, top: 1 }}
+            />
           ) : null}
           {row === 7 ? (
-            <Coord text={square[0] ?? ""} dark={dark} style={{ right: 3, bottom: 0 }} />
+            <Coord
+              text={square[0] ?? ""}
+              color={dark ? board.coordOnDark : board.coordOnLight}
+              style={{ right: 3, bottom: 0 }}
+            />
           ) : null}
         </View>,
       )
@@ -303,14 +323,14 @@ export function Board({
   )
 }
 
-function Coord({ text, dark, style }: { text: string; dark: boolean; style: object }) {
+function Coord({ text, color, style }: { text: string; color: string; style: object }) {
   return (
     <Text
       style={[
         { position: "absolute", fontFamily: fonts.bold, fontSize: 10, lineHeight: 12 },
         style,
       ]}
-      color={dark ? board.coordOnDark : board.coordOnLight}
+      color={color}
     >
       {text}
     </Text>
@@ -383,19 +403,7 @@ function Piece({
         style,
       ]}
     >
-      <Text
-        style={{
-          fontFamily: fonts.pieces,
-          fontSize: cell * 0.8,
-          lineHeight: cell,
-          textShadowColor: white ? "#141a24" : "rgba(10,14,22,0.35)",
-          textShadowRadius: white ? 1.5 : 3,
-          textShadowOffset: { width: 0, height: white ? 0 : 2 },
-        }}
-        color={white ? "#f8f6f1" : "#141a24"}
-      >
-        {GLYPHS[piece.type]}
-      </Text>
+      <SvgXml xml={PIECE_SVGS[piece.color + piece.type] ?? null} width={cell} height={cell} />
     </Animated.View>
   )
 }

@@ -1,4 +1,7 @@
+export * from "./chess-game"
 export * from "./puzzle-iris"
+export * from "./puzzle-source"
 export * from "./puzzle-themes"
 export * from "./useChessGame"
+export * from "./useCoach"
 export * from "./usePuzzle"

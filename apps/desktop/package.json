@@ -16,6 +16,7 @@
     "@chess/core": "workspace:*",
     "@chess/engine": "workspace:*",
     "@chess/game": "workspace:*",
+    "@chess/node": "workspace:*",
     "@chess/sync": "workspace:*",
     "@chess/ui": "workspace:*",
     "@fontsource-variable/archivo": "^5.3.0",

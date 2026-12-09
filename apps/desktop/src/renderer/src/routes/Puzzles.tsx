@@ -10,10 +10,9 @@ import {
 } from "@ui-sdk/react/segmented-control"
 import { useEffect, useState } from "react"
 import type { PuzzleDifficulty } from "../../../shared/api"
-import { AppHeader } from "../components/AppHeader"
+import { Rail } from "../components/AppHeader"
 import { segmented, segmentedIndicator, segmentedItem } from "../components/styles"
 import { useOwnPuzzles, usePuzzleStats } from "../data/hooks"
-import { MainNav } from "./Games"
 
 const DIFFICULTY_KEY = "puzzle-difficulty"
 const sectionId = (title: string) => `puzzles-${title.toLowerCase().replace(/\W+/g, "-")}`
@@ -55,8 +54,8 @@ export function PuzzlesScreen() {
         : "Pick something. I’ll keep them coming."
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden">
-      <AppHeader end={<MainNav current="puzzles" />} />
+    <div className="flex h-screen flex-col overflow-hidden pl-22">
+      <Rail current="puzzles" />
       <main className="mx-auto grid min-h-0 w-full max-w-[1360px] flex-1 grid-cols-[minmax(0,1fr)_340px] gap-10 px-10 pt-8 pb-8">
         <div className="flex min-h-0 flex-col gap-6">
           <div className="flex flex-wrap items-end justify-between gap-4">
