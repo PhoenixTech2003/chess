@@ -14,6 +14,7 @@ import Svg, { Rect } from "react-native-svg"
 import { Icon } from "@/components/Icon"
 import { Iris } from "@/components/Iris"
 import { MiniBoard } from "@/components/MiniBoard"
+import { Skeleton } from "@/components/Skeleton"
 import { Screen, Text } from "@/components/ui"
 import { opponentOf, RESULT_TEXT, resultFor } from "@/data/games"
 import { useGames, useOwnPuzzles, usePuzzleStats, useStreaks } from "@/data/hooks"
@@ -115,7 +116,21 @@ export default function Home() {
               </Text>
             ) : null}
           </View>
-          {recent.length ? (
+          {games === null ? (
+            <View
+              style={{ flexDirection: "row", gap: 12 }}
+              accessible
+              accessibilityLabel="Loading your games"
+            >
+              {[0, 1, 2].map((i) => (
+                <View key={i} style={{ gap: 8 }}>
+                  <Skeleton width={thumb} height={thumb} radius={Math.max(6, thumb / 14)} />
+                  <Skeleton width={thumb * 0.7} height={12} />
+                  <Skeleton width={thumb * 0.5} height={12} />
+                </View>
+              ))}
+            </View>
+          ) : recent.length ? (
             <View style={{ flexDirection: "row", gap: 12 }}>
               {recent.map((game) => (
                 <RecentGame key={game.id} game={game} size={thumb} />

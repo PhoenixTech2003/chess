@@ -1,9 +1,10 @@
 import type { GameRow } from "@chess/sync"
 import { useValue } from "@legendapp/state/react"
 import { useState } from "react"
-import { ActivityIndicator, FlatList, ScrollView, TextInput, View } from "react-native"
+import { FlatList, ScrollView, TextInput, View } from "react-native"
 import { GameCard } from "@/components/GameCard"
 import { Sheet } from "@/components/Sheet"
+import { GameListSkeleton } from "@/components/Skeleton"
 import { Button, Chip, Screen, Text } from "@/components/ui"
 import { importChessCom } from "@/data/games"
 import { useGames } from "@/data/hooks"
@@ -53,7 +54,7 @@ export default function Games() {
         ))}
       </ScrollView>
       {games === null ? (
-        <ActivityIndicator color={colors.brass} style={{ marginTop: 40 }} />
+        <GameListSkeleton />
       ) : (
         <FlatList
           data={shown}

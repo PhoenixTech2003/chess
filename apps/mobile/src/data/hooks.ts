@@ -18,3 +18,7 @@ export const useOwnPuzzles = () => useValue(() => library.ownPuzzles())
 export const useStreaks = () => useValue(() => library.streaks())
 
 export const useSyncStatus = () => useValue(() => library.syncStatus())
+
+/** Whether the phone's copy of the library has loaded, so "not found" means not found. */
+export const useLibraryLoaded = () =>
+  useValue(() => syncState(library.games$).isPersistLoaded.get())

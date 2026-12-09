@@ -5,6 +5,7 @@ import { router } from "expo-router"
 import { useState } from "react"
 import { Alert, Pressable, ScrollView, Switch, TextInput, View } from "react-native"
 import { Iris } from "@/components/Iris"
+import { Skeleton } from "@/components/Skeleton"
 import { Button, Card, Chip, Screen, SyncBadge, Text } from "@/components/ui"
 import { deepseekKeySaved$, setDeepseekKey } from "@/data/coach"
 import { resultFor } from "@/data/games"
@@ -287,7 +288,8 @@ function DeepseekKey() {
 /** Who's signed in, and their play in three numbers. */
 function Profile() {
   const state = useAuth()
-  const games = useGames() ?? []
+  const loaded = useGames()
+  const games = loaded ?? []
   const streaks = useStreaks()
   const user = state.status === "signedIn" ? state.user : null
   const name = user?.name ?? user?.email ?? "You"
@@ -331,9 +333,15 @@ function Profile() {
             key={stat.label}
             style={{ flex: 1, backgroundColor: colors.panel, borderRadius: 16, padding: 14 }}
           >
-            <Text style={{ fontFamily: fonts.heavy, fontSize: 26, lineHeight: 30 }}>
-              {stat.value}
-            </Text>
+            {loaded ? (
+              <Text style={{ fontFamily: fonts.heavy, fontSize: 26, lineHeight: 30 }}>
+                {stat.value}
+              </Text>
+            ) : (
+              <View style={{ height: 30, justifyContent: "center" }}>
+                <Skeleton width={48} height={22} />
+              </View>
+            )}
             <Text variant="small" soft>
               {stat.label}
             </Text>

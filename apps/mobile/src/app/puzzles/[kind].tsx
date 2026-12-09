@@ -28,6 +28,7 @@ import { Board } from "@/components/Board"
 import { BottomBar } from "@/components/BottomBar"
 import { IrisSays } from "@/components/Iris"
 import { Sheet } from "@/components/Sheet"
+import { Skeleton } from "@/components/Skeleton"
 import { Button, IconButton, Screen, Text } from "@/components/ui"
 import { useBoardSize } from "@/components/useBoardSize"
 import { library } from "@/data/library"
@@ -237,28 +238,38 @@ export default function PuzzleRun() {
                     ? `Move ${game.moves.at} of ${game.moves.total}. Tap the board to return.`
                     : `${game.solver === "w" ? "White" : "Black"} to move · Rated ${puzzle.rating}${themes ? ` · ${themes}` : ""}`}
                 </Text>
-              ) : (
+              ) : error ? (
                 <Text variant="small"> </Text>
+              ) : (
+                <View style={{ alignItems: "center" }}>
+                  <Skeleton width="70%" height={14} />
+                </View>
               )}
             </View>
             <View style={{ height: size, alignItems: "center", marginHorizontal: -12 }}>
-              <Board
-                key={puzzle?.id ?? "waiting"}
-                size={size}
-                pieces={game.pieces}
-                orientation={game.solver}
-                selected={game.selected}
-                targets={showTargets ? game.targets : []}
-                lastMove={game.lastMove}
-                check={game.check}
-                droppedId={game.droppedId}
-                arrow={game.arrow}
-                canDrag={(piece) => game.canPlay && piece.color === game.solver}
-                onSquarePress={game.pressSquare}
-                onPieceDrop={game.dropPiece}
-                alongside={swipe}
-                dragging={dragging}
-              />
+              {!puzzle && !error ? (
+                <View accessible accessibilityLabel="Finding a puzzle">
+                  <Skeleton width={size} height={size} radius={0} />
+                </View>
+              ) : (
+                <Board
+                  key={puzzle?.id ?? "waiting"}
+                  size={size}
+                  pieces={game.pieces}
+                  orientation={game.solver}
+                  selected={game.selected}
+                  targets={showTargets ? game.targets : []}
+                  lastMove={game.lastMove}
+                  check={game.check}
+                  droppedId={game.droppedId}
+                  arrow={game.arrow}
+                  canDrag={(piece) => game.canPlay && piece.color === game.solver}
+                  onSquarePress={game.pressSquare}
+                  onPieceDrop={game.dropPiece}
+                  alongside={swipe}
+                  dragging={dragging}
+                />
+              )}
             </View>
           </Animated.View>
         </View>

@@ -19,11 +19,12 @@ import { Board } from "@/components/Board"
 import { BottomBar } from "@/components/BottomBar"
 import { IrisSays } from "@/components/Iris"
 import { Sheet } from "@/components/Sheet"
+import { Skeleton } from "@/components/Skeleton"
 import { Button, Card, IconButton, Screen, Text } from "@/components/ui"
 import { useBoardSize } from "@/components/useBoardSize"
 import { useReviewIris } from "@/components/useReviewIris"
 import { gameTitle, opponentOf, resultText } from "@/data/games"
-import { useGame, useReview } from "@/data/hooks"
+import { useGame, useLibraryLoaded, useReview } from "@/data/hooks"
 import { library } from "@/data/library"
 import { reviewPgn } from "@/engine/engine"
 import { colors, fonts } from "@/theme"
@@ -31,6 +32,7 @@ import { colors, fonts } from "@/theme"
 export default function ReviewScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const game = useGame(id)
+  const loaded = useLibraryLoaded()
   const review = useReview(id)
   const pgn = game?.pgn
   const frames = useMemo(() => (pgn ? framesOf(pgn) : []), [pgn])
@@ -41,6 +43,26 @@ export default function ReviewScreen() {
   const [report, setReport] = useState(false)
   const last = frames.length - 1
   const iris = useReviewIris(review, frames, ply, game?.player ?? "w", "Tap Next mistake")
+
+  if (!game && !loaded) {
+    return (
+      <Screen edges={["top", "bottom"]} style={{ paddingHorizontal: 12, paddingTop: 4, gap: 10 }}>
+        <IconButton name="back" label="Back" onPress={() => router.back()} plain />
+        <View accessible accessibilityLabel="Loading the game" style={{ gap: 10, flex: 1 }}>
+          <Skeleton width="60%" height={30} />
+          <View style={{ marginHorizontal: -12 }}>
+            <Skeleton height={size} radius={0} />
+          </View>
+          <View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
+            <Skeleton width={44} height={44} radius={22} />
+            <View style={{ flex: 1 }}>
+              <Skeleton height={64} radius={16} />
+            </View>
+          </View>
+        </View>
+      </Screen>
+    )
+  }
 
   if (!game) {
     return (
