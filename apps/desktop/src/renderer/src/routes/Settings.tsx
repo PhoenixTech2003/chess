@@ -1,4 +1,3 @@
-import { useRouter } from "@tanstack/react-router"
 import { Button } from "@ui-sdk/react/button"
 import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field"
 import { Input } from "@ui-sdk/react/input"
@@ -67,7 +66,6 @@ const controlClass =
   "min-h-12 w-full rounded-[10px] border border-[#3a4560] bg-sunk px-3.5 text-[15px] text-ink"
 
 export function SettingsScreen() {
-  const router = useRouter()
   const { settings, update } = useSettings()
   const [path, setPath] = useState(settings.enginePath)
   const [status, setStatus] = useState<EngineStatus | null>(null)
@@ -93,30 +91,9 @@ export function SettingsScreen() {
   return (
     <div className="flex min-h-screen flex-col pl-22">
       <Rail current="settings" />
-      <header className="flex flex-wrap items-center gap-4 border-b border-line px-10 py-3.5">
-        <Button
-          onClick={() => router.history.back()}
-          className="flex min-h-11 items-center gap-2 rounded-lg pr-3.5 pl-2 text-[15px] text-ink-muted hover:bg-hover hover:text-ink"
-        >
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="m15 18-6-6 6-6" />
-          </svg>
-          Back
-        </Button>
-        <h1 className="m-0 text-[22px] font-[750] [font-stretch:125%]">Settings</h1>
-      </header>
 
-      <main className="flex w-full max-w-[820px] flex-col gap-12 px-10 pt-10 pb-16">
+      <main className="mx-auto flex w-full max-w-[820px] flex-col gap-12 px-10 pt-9 pb-16">
+        <h1 className="m-0 text-[32px] font-[750] [font-stretch:112%]">Settings</h1>
         <AccountSection />
 
         <section aria-labelledby="engine-title" className="flex flex-col gap-5">

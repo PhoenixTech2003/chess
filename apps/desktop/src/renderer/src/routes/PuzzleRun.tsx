@@ -226,13 +226,14 @@ export function PuzzleRunScreen({
   const level = DIFFICULTIES.find((item) => item.value === difficulty)?.name
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden pl-22">
+    <div className="flex h-screen overflow-hidden pl-22">
       <Rail current="puzzles" />
-      <main className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(340px,400px)] gap-8 px-10 pt-5 pb-6">
+      {/* The board takes the biggest square that fits between the title and the move stepper. */}
+      <main className="min-w-0 flex-1 px-8 py-6 [container-type:size]">
         <section
           aria-label="Board"
           onWheel={onWheel}
-          className="flex min-h-0 min-w-0 flex-col items-center gap-3"
+          className="mx-auto flex h-full w-(--board) flex-col justify-center gap-3.5 [--board:min(100cqh_-_150px,100cqw,900px)]"
         >
           <div className="flex w-full items-center gap-3">
             <Link
@@ -279,124 +280,129 @@ export function PuzzleRunScreen({
               </Button>
             </div>
           </div>
-          <div className="relative aspect-square h-full max-h-[calc(100vh-250px)] max-w-full overflow-hidden rounded-md">
-            <AnimatePresence initial={false} mode="popLayout">
-              <motion.div
-                key={puzzle?.id ?? "waiting"}
-                initial={{ y: "100%", opacity: 0.3 }}
-                animate={{ y: 0, opacity: 1 }}
-                exit={{ y: "-100%", opacity: 0 }}
-                transition={{ type: "spring", stiffness: 240, damping: 32 }}
-                className="absolute inset-0"
-              >
-                <Board
-                  pieces={game.pieces}
-                  orientation={game.solver}
-                  label={`Puzzle. ${game.solver === "w" ? "White" : "Black"} to move.`}
-                  lastMove={game.lastMove}
-                  check={game.check}
-                  selected={game.selected}
-                  targets={game.targets}
-                  showCoordinates={settings.showCoordinates}
-                  showTargets={settings.showLegalMoves}
-                  droppedId={game.droppedId}
-                  arrow={game.arrow}
-                  mark={game.wrongSquare ? { square: game.wrongSquare, rating: "mistake" } : null}
-                  canDrag={(piece) => game.canPlay && piece.color === game.solver}
-                  onSquarePress={game.pressSquare}
-                  onPieceDrop={game.dropPiece}
-                />
-              </motion.div>
-            </AnimatePresence>
+          <div className="rounded-[22px] bg-sunk p-3.5 shadow-[0_30px_60px_-30px_rgb(5_8_14/0.9)]">
+            <div className="relative aspect-square w-full overflow-hidden rounded-md">
+              <AnimatePresence initial={false} mode="popLayout">
+                <motion.div
+                  key={puzzle?.id ?? "waiting"}
+                  initial={{ y: "100%", opacity: 0.3 }}
+                  animate={{ y: 0, opacity: 1 }}
+                  exit={{ y: "-100%", opacity: 0 }}
+                  transition={{ type: "spring", stiffness: 240, damping: 32 }}
+                  className="absolute inset-0"
+                >
+                  <Board
+                    pieces={game.pieces}
+                    orientation={game.solver}
+                    label={`Puzzle. ${game.solver === "w" ? "White" : "Black"} to move.`}
+                    lastMove={game.lastMove}
+                    check={game.check}
+                    selected={game.selected}
+                    targets={game.targets}
+                    showCoordinates={settings.showCoordinates}
+                    showTargets={settings.showLegalMoves}
+                    droppedId={game.droppedId}
+                    arrow={game.arrow}
+                    mark={game.wrongSquare ? { square: game.wrongSquare, rating: "mistake" } : null}
+                    canDrag={(piece) => game.canPlay && piece.color === game.solver}
+                    onSquarePress={game.pressSquare}
+                    onPieceDrop={game.dropPiece}
+                  />
+                </motion.div>
+              </AnimatePresence>
+            </div>
           </div>
           <MoveStepper game={game} />
         </section>
-
-        <aside aria-label="Puzzle" className="flex min-h-0 flex-col gap-3 pt-14">
-          <CoachPanel
-            mood={iris.mood}
-            tag={iris.tag}
-            line={iris.line}
-            pending={false}
-            streaming={false}
-          />
-
-          <section
-            aria-label="This puzzle"
-            className="flex shrink-0 flex-col gap-3 rounded-xl border border-line bg-well p-4"
-          >
-            <div className="flex items-baseline justify-between gap-3">
-              <h2 className="m-0 text-[22px] font-[750] [font-stretch:112%]">
-                {puzzle ? `${game.solver === "w" ? "White" : "Black"} to move` : "Loading…"}
-              </h2>
-              {puzzle?.rating && (
-                <span className="text-sm text-ink-faint tabular-nums">Rated {puzzle.rating}</span>
-              )}
-            </div>
-            {puzzle && (
-              <div className="flex items-center gap-2">
-                <p className="m-0 min-w-0 flex-1 truncate text-sm text-ink-faint">
-                  {themes ? `${themes[0]?.toUpperCase()}${themes.slice(1)}. ` : ""}
-                  {puzzle.label}
-                </p>
-                <PuzzleDetails puzzle={puzzle} kind={kind} />
-              </div>
-            )}
-            {error ? (
-              <Button className={brassButton} onClick={() => void advance()}>
-                Try again
-              </Button>
-            ) : (
-              <div className="grid grid-cols-[1fr_1fr_1.3fr] gap-2">
-                <Button
-                  className={secondaryButton}
-                  disabled={!game.canPlay || game.hint >= 3}
-                  onClick={game.giveHint}
-                >
-                  {hintLabel(game.hint)}
-                </Button>
-                <Button
-                  className={secondaryButton}
-                  disabled={!game.canPlay}
-                  onClick={() => void game.showSolution()}
-                >
-                  Show me
-                </Button>
-                <Button className={done ? brassButton : secondaryButton} onClick={skip}>
-                  {done ? "Next" : "Skip"}
-                </Button>
-              </div>
-            )}
-          </section>
-
-          <section
-            aria-labelledby="run-title"
-            className="flex shrink-0 flex-col gap-3 rounded-xl border border-line bg-well p-4"
-          >
-            <div className="flex items-baseline justify-between">
-              <h2 id="run-title" className="m-0 text-[15px] font-[650]">
-                This run
-              </h2>
-              <span className="text-sm text-ink-faint tabular-nums">
-                {solved} solved{streak ? `, streak ${streak}` : ""}
-              </span>
-            </div>
-            <div aria-hidden="true" className="flex min-h-3 flex-wrap gap-1.5">
-              {run.slice(-30).map((result, i) => (
-                <span
-                  // biome-ignore lint/suspicious/noArrayIndexKey: each result's place in the run is its identity
-                  key={i}
-                  className={`size-3 rounded-full ${RESULT_DOT[result]}`}
-                />
-              ))}
-            </div>
-            <p className="m-0 text-[13px] text-ink-dim">
-              Scroll or press ↓ and ↑ to move between puzzles, ← and → to step through the moves.
-              Solved puzzles move on by themselves.
-            </p>
-          </section>
-        </aside>
       </main>
+
+      <aside
+        aria-label="Puzzle"
+        className="flex w-[440px] shrink-0 flex-col gap-4 overflow-hidden bg-panel px-7 pt-7 pb-6"
+      >
+        <CoachPanel
+          mood={iris.mood}
+          tag={iris.tag}
+          line={iris.line}
+          pending={false}
+          streaming={false}
+        />
+
+        <section
+          aria-label="This puzzle"
+          className="flex shrink-0 flex-col gap-3 rounded-xl border border-line bg-well p-4"
+        >
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 className="m-0 text-[22px] font-[750] [font-stretch:112%]">
+              {puzzle ? `${game.solver === "w" ? "White" : "Black"} to move` : "Loading…"}
+            </h2>
+            {puzzle?.rating && (
+              <span className="text-sm text-ink-faint tabular-nums">Rated {puzzle.rating}</span>
+            )}
+          </div>
+          {puzzle && (
+            <div className="flex items-center gap-2">
+              <p className="m-0 min-w-0 flex-1 truncate text-sm text-ink-faint">
+                {themes ? `${themes[0]?.toUpperCase()}${themes.slice(1)}. ` : ""}
+                {puzzle.label}
+              </p>
+              <PuzzleDetails puzzle={puzzle} kind={kind} />
+            </div>
+          )}
+          {error ? (
+            <Button className={brassButton} onClick={() => void advance()}>
+              Try again
+            </Button>
+          ) : (
+            <div className="grid grid-cols-[1fr_1fr_1.3fr] gap-2">
+              <Button
+                className={secondaryButton}
+                disabled={!game.canPlay || game.hint >= 3}
+                onClick={game.giveHint}
+              >
+                {hintLabel(game.hint)}
+              </Button>
+              <Button
+                className={secondaryButton}
+                disabled={!game.canPlay}
+                onClick={() => void game.showSolution()}
+              >
+                Show me
+              </Button>
+              <Button className={done ? brassButton : secondaryButton} onClick={skip}>
+                {done ? "Next" : "Skip"}
+              </Button>
+            </div>
+          )}
+        </section>
+
+        <section
+          aria-labelledby="run-title"
+          className="flex shrink-0 flex-col gap-3 rounded-xl border border-line bg-well p-4"
+        >
+          <div className="flex items-baseline justify-between">
+            <h2 id="run-title" className="m-0 text-[15px] font-[650]">
+              This run
+            </h2>
+            <span className="text-sm text-ink-faint tabular-nums">
+              {solved} solved{streak ? `, streak ${streak}` : ""}
+            </span>
+          </div>
+          <div aria-hidden="true" className="flex min-h-3 flex-wrap gap-1.5">
+            {run.slice(-30).map((result, i) => (
+              <span
+                // biome-ignore lint/suspicious/noArrayIndexKey: each result's place in the run is its identity
+                key={i}
+                className={`size-3 rounded-full ${RESULT_DOT[result]}`}
+              />
+            ))}
+          </div>
+          <p className="m-0 text-[13px] text-ink-dim">
+            Scroll or press ↓ and ↑ to move between puzzles, ← and → to step through the moves.
+            Solved puzzles move on by themselves.
+          </p>
+        </section>
+      </aside>
     </div>
   )
 }

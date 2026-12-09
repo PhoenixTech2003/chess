@@ -346,43 +346,37 @@ function ReviewBody({
   }
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden pl-22">
+    <div className="flex h-screen overflow-hidden pl-22">
       <Rail current="games" />
-      <div className="flex flex-wrap items-center justify-between gap-4 px-10 pt-5">
-        <div className="flex min-w-0 items-center gap-3">
-          <Link
-            to="/games"
-            aria-label="Back to games"
-            className="flex size-11 items-center justify-center rounded-lg text-ink-muted hover:bg-hover hover:text-ink"
-          >
-            <ChevronIcon direction="left" />
-          </Link>
-          <div className="flex min-w-0 flex-col">
-            <h1 className="m-0 truncate text-2xl font-[750] [font-stretch:112%]">{title}</h1>
-            <p className="m-0 text-[15px] text-ink-faint">
-              {[
-                outcome ?? (game.result === "*" ? "Unfinished" : game.result),
-                `${Math.ceil(last / 2)} moves`,
-                game.opening,
-                formatDate(game.playedAt),
-              ]
-                .filter(Boolean)
-                .join(", ")}
-            </p>
+      {/* The board takes the biggest square that fits between the title and the controls. */}
+      <main className="min-w-0 flex-1 px-8 py-6 [container-type:size]">
+        <section
+          aria-label="Board"
+          className="mx-auto flex h-full w-(--board) flex-col justify-center gap-3.5 [--board:min(100cqh_-_150px,100cqw,900px)]"
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <Link
+              to="/games"
+              aria-label="Back to games"
+              className="flex size-11 items-center justify-center rounded-lg text-ink-muted hover:bg-hover hover:text-ink"
+            >
+              <ChevronIcon direction="left" />
+            </Link>
+            <div className="flex min-w-0 flex-col">
+              <h1 className="m-0 truncate text-2xl font-[750] [font-stretch:112%]">{title}</h1>
+              <p className="m-0 truncate text-[15px] text-ink-faint">
+                {[
+                  outcome ?? (game.result === "*" ? "Unfinished" : game.result),
+                  `${Math.ceil(last / 2)} moves`,
+                  game.opening,
+                  formatDate(game.playedAt),
+                ]
+                  .filter(Boolean)
+                  .join(", ")}
+              </p>
+            </div>
           </div>
-        </div>
-        <div className="flex gap-2">
-          <Button className={secondaryButton} onClick={exportPgn}>
-            <DownloadIcon />
-            Export PGN
-          </Button>
-          <DeleteButton gameId={game.id} />
-        </div>
-      </div>
-
-      <main className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(340px,420px)] gap-8 px-10 pt-4 pb-6">
-        <section aria-label="Board" className="flex min-h-0 min-w-0 flex-col items-center gap-3">
-          <div className="aspect-square h-full max-h-[calc(100vh-260px)] max-w-full">
+          <div className="rounded-[22px] bg-sunk p-3.5 shadow-[0_30px_60px_-30px_rgb(5_8_14/0.9)]">
             {retry ? (
               <Board
                 pieces={retry.pieces}
@@ -424,7 +418,7 @@ function ReviewBody({
             )}
           </div>
           {retry ? (
-            <div className="flex w-full max-w-[640px] items-center justify-between gap-3">
+            <div className="flex w-full items-center justify-between gap-3">
               <p className="m-0 min-w-0 truncate text-[15px] text-ink-soft">
                 {retry.status === "solved" || retry.status === "finished"
                   ? "That’s the move."
@@ -451,7 +445,7 @@ function ReviewBody({
               </div>
             </div>
           ) : (
-            <div className="flex w-full max-w-[640px] flex-wrap items-center justify-between gap-3">
+            <div className="flex w-full flex-wrap items-center justify-between gap-3">
               {canTry ? (
                 <div className="flex gap-2">
                   <Button className={brassButton} onClick={startRetry}>
@@ -512,23 +506,33 @@ function ReviewBody({
             </div>
           )}
         </section>
-
-        <aside aria-label="Review" className="flex min-h-0 flex-col gap-3">
-          <CoachPanel
-            mood={iris.mood}
-            tag={iris.tag}
-            line={iris.line}
-            pending={iris.pending}
-            streaming={iris.streaming}
-          />
-          {review ? (
-            <Summary game={game} review={review} ply={ply} onPick={go.current} />
-          ) : (
-            <ReviewProgress progress={progress} />
-          )}
-          <MovesPanel moves={moves} review={review} keys={keys} ply={ply} onPick={go.current} />
-        </aside>
       </main>
+
+      <aside
+        aria-label="Review"
+        className="flex w-[440px] shrink-0 flex-col gap-4 overflow-hidden bg-panel px-7 pt-7 pb-6"
+      >
+        <div className="flex gap-2">
+          <Button className={`${secondaryButton} flex-1`} onClick={exportPgn}>
+            <DownloadIcon />
+            Export PGN
+          </Button>
+          <DeleteButton gameId={game.id} />
+        </div>
+        <CoachPanel
+          mood={iris.mood}
+          tag={iris.tag}
+          line={iris.line}
+          pending={iris.pending}
+          streaming={iris.streaming}
+        />
+        {review ? (
+          <Summary game={game} review={review} ply={ply} onPick={go.current} />
+        ) : (
+          <ReviewProgress progress={progress} />
+        )}
+        <MovesPanel moves={moves} review={review} keys={keys} ply={ply} onPick={go.current} />
+      </aside>
     </div>
   )
 }

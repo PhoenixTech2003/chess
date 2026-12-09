@@ -102,7 +102,7 @@ export function HomeScreen() {
 
       <aside
         aria-labelledby="setup-title"
-        className="flex w-[440px] shrink-0 flex-col gap-6 overflow-y-auto bg-panel px-9 pt-10 pb-8"
+        className="flex w-[440px] shrink-0 flex-col gap-5 overflow-hidden bg-panel px-8 pt-8 pb-6"
       >
         <h1 id="setup-title" className="m-0 text-2xl font-[800] [font-stretch:112%]">
           Next game
@@ -119,7 +119,7 @@ export function HomeScreen() {
               const preset = STRENGTH_PRESETS.find((item) => item.name === value)
               if (preset) change({ elo: preset.elo })
             }}
-            className="flex flex-col gap-0.5 rounded-2xl bg-ground p-1"
+            className="grid grid-cols-2 gap-0.5 rounded-2xl bg-ground p-1"
           >
             {STRENGTH_PRESETS.map((preset) => {
               const on = preset.name === label
@@ -127,7 +127,7 @@ export function HomeScreen() {
                 <Radio
                   key={preset.name}
                   value={preset.name}
-                  className="flex min-h-11 items-center gap-3 rounded-xl px-3.5 text-left text-base font-[550] text-ink-soft hover:bg-hover data-checked:bg-brass data-checked:font-[750] data-checked:text-on-brass"
+                  className="flex min-h-11 items-center gap-2 rounded-xl px-3 text-left text-[15px] font-[550] text-ink-soft hover:bg-hover data-checked:bg-brass data-checked:font-[750] data-checked:text-on-brass"
                 >
                   <span className="flex-1">{preset.name}</span>
                   <span
@@ -164,7 +164,7 @@ export function HomeScreen() {
                       aria-hidden="true"
                       data-slot="chessboard-piece"
                       data-color={color}
-                      className="flex size-9 items-center justify-center rounded-lg bg-[#c9d0db] text-[26px]! data-[color=w]:bg-[#f8f6f1]"
+                      className="flex size-8 items-center justify-center rounded-lg bg-[#c9d0db] text-[23px]! data-[color=w]:bg-[#f8f6f1]"
                     >
                       {"\u265A\uFE0E"}
                     </span>
@@ -184,14 +184,14 @@ export function HomeScreen() {
             aria-labelledby="clock-label"
             value={time}
             onValueChange={(value) => value && change({ time: value as TimeControlId })}
-            className="grid grid-cols-3 gap-2"
+            className="grid grid-cols-6 gap-1.5"
           >
             {TIME_CONTROLS.map((id) => (
               <Radio
                 key={id}
                 value={id}
                 aria-label={clockName(id)}
-                className={`${option} min-h-12 text-[17px] font-[750] tabular-nums`}
+                className={`${option} min-h-12 px-0 text-[15px] font-[750] tabular-nums`}
               >
                 {clockFace(id)}
               </Radio>

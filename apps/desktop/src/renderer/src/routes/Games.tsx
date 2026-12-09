@@ -113,10 +113,10 @@ export function GamesScreen() {
 
   return (
     // The page fits the window: the table scrolls inside its frame, Iris stays put beside it.
-    <div className="flex h-screen flex-col overflow-hidden pl-22">
+    <div className="flex h-screen overflow-hidden pl-22">
       <Rail current="games" />
-      <main className="mx-auto grid min-h-0 w-full max-w-[1360px] flex-1 grid-cols-[minmax(0,1fr)_minmax(280px,380px)] gap-x-8 px-10 pt-8 pb-8">
-        <div className="flex min-h-0 min-w-0 flex-col gap-5">
+      <main className="flex min-w-0 flex-1 flex-col px-10 pt-9 pb-8">
+        <div className="mx-auto flex min-h-0 w-full max-w-[960px] flex-1 flex-col gap-5">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div className="flex flex-col gap-1">
               <h1 className="m-0 text-[32px] font-[750] [font-stretch:112%]">Games</h1>
@@ -155,17 +155,17 @@ export function GamesScreen() {
             <GameTable games={shown} loading={!games} />
           )}
         </div>
-
-        <aside
-          aria-label="Iris and your form"
-          className="-mr-2 flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto pr-2 [scrollbar-width:thin]"
-        >
-          <IrisCard games={games ?? []} />
-          <ChessComCard />
-          <SyncCard />
-          <FormStats games={games ?? []} />
-        </aside>
       </main>
+
+      <aside
+        aria-label="Iris and your form"
+        className="flex w-[440px] shrink-0 flex-col gap-4 overflow-y-auto bg-panel px-7 pt-9 pb-6 [scrollbar-width:thin]"
+      >
+        <IrisCard games={games ?? []} />
+        <ChessComCard />
+        <SyncCard />
+        <FormStats games={games ?? []} />
+      </aside>
     </div>
   )
 }
