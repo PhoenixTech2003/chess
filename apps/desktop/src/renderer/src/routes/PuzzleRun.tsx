@@ -1,4 +1,5 @@
 import {
+  AUTO_NEXT_MS,
   DIFFICULTIES,
   hintLabel,
   kindName,
@@ -6,6 +7,7 @@ import {
   puzzleIris,
   THEME_WORDS,
   themeInfo,
+  useAutoNext,
   usePuzzle,
 } from "@chess/core"
 import { Board, CoachPanel } from "@chess/ui"
@@ -128,22 +130,21 @@ export function PuzzleRunScreen({
     }
   }, [nextPuzzle])
 
+  const autoNext = useAutoNext()
+  const stay = autoNext.cancel
   const previous = useCallback(() => {
-    clearTimeout(autoNext.current ?? undefined)
+    stay()
     const { list, at } = seenRef.current
     if (at <= 0) return
     setError(null)
     setSeen({ list, at: at - 1 })
     setSeed((value) => value + 1)
-  }, [])
+  }, [stay])
 
   useEffect(() => {
     void advance()
     setStreak(library.puzzleStats().streak)
   }, [advance])
-
-  const autoNext = useRef<ReturnType<typeof setTimeout> | null>(null)
-  useEffect(() => () => clearTimeout(autoNext.current ?? undefined), [])
 
   const game = usePuzzle(puzzle, {
     onMove: (move: Move) => settings.boardSounds && playMoveSound(move),
@@ -158,27 +159,30 @@ export function PuzzleRunScreen({
       if (clean) {
         if (settings.boardSounds) playEndSound("win")
         if (settings.coachVoice) speaker.react(settings.coachVoiceName, "impressed")
-        // A solved puzzle slides away by itself; a missed one waits so the answer can sink in.
-        autoNext.current = setTimeout(() => void advance(), 1400)
+        // A solved puzzle moves on by itself after a few seconds to look at it, unless the
+        // person stays; a missed one waits so the answer can sink in.
+        autoNext.start(() => void advance())
       }
     },
   })
   const done = game.status === "solved" || game.status === "finished"
 
   const skip = useCallback(() => {
-    clearTimeout(autoNext.current ?? undefined)
+    stay()
     if (!done && puzzle && game.status !== "setting-up" && !revisiting)
       setRun((current) => [...current, "skipped"])
     void advance()
-  }, [advance, done, puzzle, game.status, revisiting])
+  }, [advance, stay, done, puzzle, game.status, revisiting])
 
   // Scrolling down (or the down arrow) moves on to the next puzzle.
   const lastScroll = useRef(0)
-  const keys = useRef({ skip, previous, back: game.back, forward: game.forward })
-  keys.current = { skip, previous, back: game.back, forward: game.forward }
+  const keys = useRef({ skip, previous, stay, back: game.back, forward: game.forward })
+  keys.current = { skip, previous, stay, back: game.back, forward: game.forward }
   useEffect(() => {
     // ↓ or j: next puzzle. ↑ or k: the one before. ← and →: step through the moves played.
+    // Esc: stay on a solved puzzle instead of moving on.
     const actions: Record<string, keyof typeof keys.current> = {
+      Escape: "stay",
       ArrowDown: "skip",
       j: "skip",
       ArrowUp: "previous",
@@ -189,6 +193,10 @@ export function PuzzleRunScreen({
     function onKey(event: KeyboardEvent) {
       const action = actions[event.key]
       if (!action || event.target instanceof HTMLInputElement) return
+      // Anything but moving on means the person wants to keep looking.
+      if (action !== "skip") keys.current.stay()
+      // Esc is left alone for popups to close on.
+      if (action === "stay") return
       event.preventDefault()
       keys.current[action]()
     }
@@ -233,6 +241,7 @@ export function PuzzleRunScreen({
         <section
           aria-label="Board"
           onWheel={onWheel}
+          onPointerDown={stay}
           className="mx-auto flex h-full w-(--board) flex-col justify-center gap-3.5 [--board:min(100cqh_-_150px,100cqw,900px)]"
         >
           <div className="flex w-full items-center gap-3">
@@ -371,6 +380,24 @@ export function PuzzleRunScreen({
               </Button>
               <Button className={done ? brassButton : secondaryButton} onClick={skip}>
                 {done ? "Next" : "Skip"}
+              </Button>
+            </div>
+          )}
+          {autoNext.pending && (
+            <div role="status" className="flex items-center gap-3">
+              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-line-strong">
+                <div
+                  className="h-full origin-left rounded-full bg-brass"
+                  style={{ animation: `auto-next ${AUTO_NEXT_MS}ms linear forwards` }}
+                />
+              </div>
+              <span className="text-sm text-ink-faint">Next puzzle in a moment</span>
+              <Button
+                className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-line-strong px-3 text-sm font-semibold text-ink-soft hover:bg-hover hover:text-ink"
+                onClick={stay}
+              >
+                Stay
+                <kbd className="font-sans text-xs text-ink-dim">Esc</kbd>
               </Button>
             </div>
           )}

@@ -1,4 +1,5 @@
 import {
+  AUTO_NEXT_MS,
   DIFFICULTIES,
   hintLabel,
   kindName,
@@ -8,6 +9,7 @@ import {
   puzzleSource,
   THEME_WORDS,
   themeInfo,
+  useAutoNext,
   usePuzzle,
 } from "@chess/core"
 import type { Puzzle, PuzzleDifficulty } from "@chess/game"
@@ -15,7 +17,7 @@ import { useValue } from "@legendapp/state/react"
 import * as Haptics from "expo-haptics"
 import { router, useLocalSearchParams } from "expo-router"
 import { useCallback, useEffect, useRef, useState } from "react"
-import { Linking, ScrollView, useWindowDimensions, View } from "react-native"
+import { Linking, Pressable, ScrollView, useWindowDimensions, View } from "react-native"
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler"
 import Animated, {
   Easing,
@@ -33,6 +35,7 @@ import { Button, IconButton, Screen, Text } from "@/components/ui"
 import { useBoardSize } from "@/components/useBoardSize"
 import { library } from "@/data/library"
 import { settings$ } from "@/data/settings"
+import { colors } from "@/theme"
 
 const one = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value)
 
@@ -63,10 +66,11 @@ export default function PuzzleRun() {
   const [seed, setSeed] = useState(0)
   const [details, setDetails] = useState(false)
   const loading = useRef(false)
-  const autoNext = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const autoNext = useAutoNext()
+  const stay = autoNext.cancel
 
   const advance = useCallback(async () => {
-    clearTimeout(autoNext.current)
+    stay()
     if (loading.current) return
     setError(null)
     const { list, at } = seenRef.current
@@ -85,20 +89,19 @@ export default function PuzzleRun() {
     } finally {
       loading.current = false
     }
-  }, [nextPuzzle])
+  }, [nextPuzzle, stay])
 
   const previous = useCallback(() => {
-    clearTimeout(autoNext.current)
+    stay()
     const { list, at } = seenRef.current
     if (at <= 0) return
     setError(null)
     setSeen({ list, at: at - 1 })
     setSeed((value) => value + 1)
-  }, [])
+  }, [stay])
 
   useEffect(() => {
     void advance()
-    return () => clearTimeout(autoNext.current)
   }, [advance])
 
   // Solving moves on by itself; the slide is set up further down, after the board's gestures.
@@ -113,8 +116,9 @@ export default function PuzzleRun() {
       if (clean) {
         setSolved((value) => value + 1)
         if (haptics) void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
-        // A solved puzzle slides away by itself; a missed one waits so the answer can sink in.
-        autoNext.current = setTimeout(() => slideRef.current("next"), 1400)
+        // A solved puzzle slides away by itself after a few seconds to look at it, unless the
+        // person stays; a missed one waits so the answer can sink in.
+        autoNext.start(() => slideRef.current("next"))
       }
     },
   })
@@ -140,7 +144,7 @@ export default function PuzzleRun() {
   )
   const slide = useCallback(
     (to: "next" | "previous") => {
-      clearTimeout(autoNext.current)
+      stay()
       if (loading.current || (to === "previous" && seenRef.current.at <= 0)) {
         offset.value = withTiming(0, { duration: 220, easing: Easing.out(Easing.cubic) })
         return
@@ -153,7 +157,7 @@ export default function PuzzleRun() {
         },
       )
     },
-    [offset, screenHeight, change],
+    [offset, screenHeight, change, stay],
   )
   // Whatever comes next (a puzzle, or an error) slides in from the side the last one left by.
   useEffect(() => {
@@ -232,7 +236,9 @@ export default function PuzzleRun() {
             {/* Her bubble and the line under it keep one size, so the board never shifts. */}
             <View style={{ gap: 8 }}>
               <IrisSays {...iris} size={44} fixed />
-              {puzzle ? (
+              {autoNext.pending ? (
+                <Countdown onStay={stay} />
+              ) : puzzle ? (
                 <Text variant="small" soft numberOfLines={1} style={{ textAlign: "center" }}>
                   {game.moves.looking
                     ? `Move ${game.moves.at} of ${game.moves.total}. Tap the board to return.`
@@ -246,7 +252,11 @@ export default function PuzzleRun() {
                 </View>
               )}
             </View>
-            <View style={{ height: size, alignItems: "center", marginHorizontal: -12 }}>
+            {/* Touching the board means looking: the solved puzzle stays. */}
+            <View
+              onTouchStart={stay}
+              style={{ height: size, alignItems: "center", marginHorizontal: -12 }}
+            >
               {!puzzle && !error ? (
                 <View accessible accessibilityLabel="Finding a puzzle">
                   <Skeleton width={size} height={size} radius={0} />
@@ -297,13 +307,19 @@ export default function PuzzleRun() {
             icon: "back",
             label: "Back",
             disabled: game.moves.total === 0 || game.moves.at === 0,
-            onPress: game.back,
+            onPress: () => {
+              stay()
+              game.back()
+            },
           },
           {
             icon: "forward",
             label: "Forward",
             disabled: !game.moves.looking,
-            onPress: game.forward,
+            onPress: () => {
+              stay()
+              game.forward()
+            },
           },
         ]}
       />
@@ -339,5 +355,50 @@ export default function PuzzleRun() {
         </ScrollView>
       </Sheet>
     </Screen>
+  )
+}
+
+/** The few seconds before a solved puzzle moves on, filling up, and the way to stay on it. */
+function Countdown({ onStay }: { onStay: () => void }) {
+  const fill = useSharedValue(0)
+  useEffect(() => {
+    fill.value = withTiming(1, { duration: AUTO_NEXT_MS, easing: Easing.linear })
+  }, [fill])
+  const bar = useAnimatedStyle(() => ({ transform: [{ scaleX: fill.value }] }))
+  return (
+    <View
+      accessibilityLiveRegion="polite"
+      style={{ flexDirection: "row", alignItems: "center", gap: 12, height: 20 }}
+    >
+      <View
+        style={{
+          flex: 1,
+          height: 6,
+          borderRadius: 3,
+          overflow: "hidden",
+          backgroundColor: colors.lineStrong,
+        }}
+      >
+        <Animated.View
+          style={[
+            { height: 6, borderRadius: 3, backgroundColor: colors.brass, transformOrigin: "left" },
+            bar,
+          ]}
+        />
+      </View>
+      <Text variant="small" soft accessibilityLabel="Next puzzle in a moment">
+        Next puzzle
+      </Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityHint="Keeps this puzzle on the board"
+        onPress={onStay}
+        hitSlop={14}
+      >
+        <Text variant="smallStrong" color={colors.brass}>
+          Stay
+        </Text>
+      </Pressable>
+    </View>
   )
 }

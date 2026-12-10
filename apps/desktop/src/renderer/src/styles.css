@@ -46,3 +46,13 @@
     }
   }
 }
+
+/* The countdown before a solved puzzle moves on. */
+@keyframes auto-next {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
