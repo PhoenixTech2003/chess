@@ -68,7 +68,13 @@ export function PlayerCard({
             {advantage && advantage.pieces.length > 0 && (
               <span className="flex min-w-0 items-center gap-1.5">
                 <span className="sr-only">{describeAdvantage(advantage)}</span>
-                <span aria-hidden="true" className="flex -space-x-1 truncate">
+                {/* Black pieces are near-black and white ones near-white, so each side's sit on a
+                    backing they stand out against, on the navy card and the brass one alike. */}
+                <span
+                  aria-hidden="true"
+                  data-color={opponent}
+                  className="flex -space-x-0.5 truncate rounded-md bg-[#c9d0db] px-1 data-[color=w]:bg-sunk"
+                >
                   {advantage.pieces.map((type, index) => (
                     <span
                       // biome-ignore lint/suspicious/noArrayIndexKey: repeated pieces are identical and never reorder
