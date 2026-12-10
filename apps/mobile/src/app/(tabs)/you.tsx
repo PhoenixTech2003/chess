@@ -1,3 +1,4 @@
+import { AUTO_NEXT_CHOICES, AUTO_NEXT_SECONDS } from "@chess/core"
 import { BOARD_THEME_NAMES, BOARD_THEMES, type BoardTheme } from "@chess/game"
 import { errorText } from "@chess/sync"
 import { useValue } from "@legendapp/state/react"
@@ -21,6 +22,7 @@ export default function You() {
   const pace = useValue(settings$.pace)
   const haptics = useValue(settings$.haptics)
   const showTargets = useValue(settings$.showTargets)
+  const autoNext = useValue(settings$.puzzleAutoNext) ?? AUTO_NEXT_SECONDS
   const coach = useValue(settings$.coach) !== false
   const [deleting, setDeleting] = useState(false)
 
@@ -139,6 +141,26 @@ export default function You() {
           value={haptics}
           onChange={(value) => settings$.haptics.set(value)}
         />
+      </Card>
+
+      <Card>
+        <Text variant="heading">Puzzles</Text>
+        <Text variant="smallStrong" soft>
+          Next puzzle after solving
+        </Text>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+          {AUTO_NEXT_CHOICES.map((choice) => (
+            <Chip
+              key={choice.seconds}
+              label={choice.seconds ? `${choice.seconds}s` : choice.name}
+              selected={autoNext === choice.seconds}
+              onPress={() => settings$.puzzleAutoNext.set(choice.seconds)}
+            />
+          ))}
+        </View>
+        <Text variant="small" soft>
+          How long a solved puzzle stays before the next one comes in. Off waits for you.
+        </Text>
       </Card>
 
       <View style={{ alignItems: "center", gap: 6, paddingTop: 8 }}>

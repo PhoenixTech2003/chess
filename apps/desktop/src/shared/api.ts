@@ -43,6 +43,8 @@ export type Settings = {
   /** Iris reacts out loud to moves with short recorded sounds. */
   coachVoice: boolean
   coachVoiceName: IrisVoice
+  /** Seconds a solved puzzle stays before the next one comes in; 0 waits for the person. */
+  puzzleAutoNext: number
 }
 
 export type CoachModel = "gemma4-e2b" | "gemma4-e4b"
@@ -67,6 +69,7 @@ export const DEFAULT_SETTINGS: Settings = {
   coachModel: "gemma4-e2b",
   coachVoice: false,
   coachVoiceName: "af_heart",
+  puzzleAutoNext: 3,
 }
 
 /** The key itself never reaches the renderer: only whether there is one. */

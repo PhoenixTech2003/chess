@@ -1,3 +1,4 @@
+import { AUTO_NEXT_CHOICES } from "@chess/core"
 import { Button } from "@ui-sdk/react/button"
 import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field"
 import { Input } from "@ui-sdk/react/input"
@@ -241,6 +242,27 @@ export function SettingsScreen() {
                 </Switch>
               </label>
             ))}
+          </div>
+        </section>
+
+        <section aria-labelledby="puzzles-title" className="flex flex-col gap-5">
+          <h2 id="puzzles-title" className="m-0 text-xl font-bold">
+            Puzzles
+          </h2>
+          <div className="flex flex-col gap-2">
+            <SettingSelect
+              label="Next puzzle after solving"
+              value={String(settings.puzzleAutoNext)}
+              items={AUTO_NEXT_CHOICES.map((choice) => ({
+                value: String(choice.seconds),
+                label: choice.name,
+              }))}
+              onChange={(value) => update({ puzzleAutoNext: Number(value) })}
+            />
+            <p className="m-0 text-sm text-ink-faint">
+              How long a solved puzzle stays on the board before the next one comes in. Off waits
+              for you to press Next.
+            </p>
           </div>
         </section>
 

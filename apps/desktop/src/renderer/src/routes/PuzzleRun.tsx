@@ -1,5 +1,4 @@
 import {
-  AUTO_NEXT_MS,
   DIFFICULTIES,
   hintLabel,
   kindName,
@@ -130,7 +129,7 @@ export function PuzzleRunScreen({
     }
   }, [nextPuzzle])
 
-  const autoNext = useAutoNext()
+  const autoNext = useAutoNext(settings.puzzleAutoNext)
   const stay = autoNext.cancel
   const previous = useCallback(() => {
     stay()
@@ -388,7 +387,7 @@ export function PuzzleRunScreen({
               <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-line-strong">
                 <div
                   className="h-full origin-left rounded-full bg-brass"
-                  style={{ animation: `auto-next ${AUTO_NEXT_MS}ms linear forwards` }}
+                  style={{ animation: `auto-next ${autoNext.ms}ms linear forwards` }}
                 />
               </div>
               <span className="text-sm text-ink-faint">Next puzzle in a moment</span>

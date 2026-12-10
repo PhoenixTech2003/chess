@@ -1,5 +1,5 @@
 import {
-  AUTO_NEXT_MS,
+  AUTO_NEXT_SECONDS,
   DIFFICULTIES,
   hintLabel,
   kindName,
@@ -50,6 +50,7 @@ export default function PuzzleRun() {
     DIFFICULTIES.find((item) => item.value === one(params.difficulty))?.value ?? "normal"
   const haptics = useValue(settings$.haptics)
   const showTargets = useValue(settings$.showTargets)
+  const autoNextSeconds = useValue(settings$.puzzleAutoNext) ?? AUTO_NEXT_SECONDS
   const size = useBoardSize(340)
 
   const [nextPuzzle] = useState(() =>
@@ -66,7 +67,7 @@ export default function PuzzleRun() {
   const [seed, setSeed] = useState(0)
   const [details, setDetails] = useState(false)
   const loading = useRef(false)
-  const autoNext = useAutoNext()
+  const autoNext = useAutoNext(autoNextSeconds)
   const stay = autoNext.cancel
 
   const advance = useCallback(async () => {
@@ -128,6 +129,9 @@ export default function PuzzleRun() {
   const { height: screenHeight } = useWindowDimensions()
   const offset = useSharedValue(0)
   const dragging = useSharedValue(-1)
+  // Whether this touch picked up a piece: the board lets go of `dragging` before the swipe ends,
+  // so without this a piece dragged up the board would also read as a swipe to the next puzzle.
+  const pieceTouch = useSharedValue(false)
   const canGoBack = useSharedValue(false)
   useEffect(() => {
     canGoBack.value = seen.at > 0
@@ -169,16 +173,21 @@ export default function PuzzleRun() {
   const swipe = usePanGesture({
     activeOffsetY: [-12, 12],
     failOffsetX: [-24, 24],
+    onBegin: () => {
+      "worklet"
+      pieceTouch.value = false
+    },
     onUpdate: (event) => {
       "worklet"
-      if (dragging.value >= 0) return
+      if (dragging.value >= 0) pieceTouch.value = true
+      if (pieceTouch.value) return
       const down = event.translationY > 0
       // Nothing before the first puzzle: the pull gives a little, then resists.
       offset.value = down && !canGoBack.value ? event.translationY / 4 : event.translationY
     },
     onDeactivate: (event) => {
       "worklet"
-      if (dragging.value >= 0) return
+      if (dragging.value >= 0 || pieceTouch.value) return
       const pull = event.translationY + event.velocityY * 0.15
       if (pull < -120) scheduleOnRN(slide, "next")
       else if (pull > 120 && canGoBack.value) scheduleOnRN(slide, "previous")
@@ -237,7 +246,7 @@ export default function PuzzleRun() {
             <View style={{ gap: 8 }}>
               <IrisSays {...iris} size={44} fixed />
               {autoNext.pending ? (
-                <Countdown onStay={stay} />
+                <Countdown ms={autoNext.ms} onStay={stay} />
               ) : puzzle ? (
                 <Text variant="small" soft numberOfLines={1} style={{ textAlign: "center" }}>
                   {game.moves.looking
@@ -359,11 +368,11 @@ export default function PuzzleRun() {
 }
 
 /** The few seconds before a solved puzzle moves on, filling up, and the way to stay on it. */
-function Countdown({ onStay }: { onStay: () => void }) {
+function Countdown({ ms, onStay }: { ms: number; onStay: () => void }) {
   const fill = useSharedValue(0)
   useEffect(() => {
-    fill.value = withTiming(1, { duration: AUTO_NEXT_MS, easing: Easing.linear })
-  }, [fill])
+    fill.value = withTiming(1, { duration: ms, easing: Easing.linear })
+  }, [fill, ms])
   const bar = useAnimatedStyle(() => ({ transform: [{ scaleX: fill.value }] }))
   return (
     <View
