@@ -29,6 +29,7 @@ const PATHS = {
   stepForward: "m10 18 6-6-6-6M18 6v12",
   menu: "M4 6h16M4 12h16M4 18h16",
   chart: "M4 20h16M5 16l5-6 3 3 6-8",
+  search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zm9 2-4-4",
 } as const
 
 export type IconName = keyof typeof PATHS

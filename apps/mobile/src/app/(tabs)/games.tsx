@@ -1,11 +1,12 @@
 import type { GameRow } from "@chess/sync"
 import { useValue } from "@legendapp/state/react"
 import { useState } from "react"
-import { FlatList, ScrollView, TextInput, View } from "react-native"
+import { TextInput, View } from "react-native"
 import { GameCard } from "@/components/GameCard"
 import { Sheet } from "@/components/Sheet"
 import { GameListSkeleton } from "@/components/Skeleton"
-import { Button, Chip, Screen, Text } from "@/components/ui"
+import { ChipRow, SearchField, TabScreen } from "@/components/TabScreen"
+import { Button, Chip, Text } from "@/components/ui"
 import { importChessCom } from "@/data/games"
 import { useGames } from "@/data/hooks"
 import { settings$ } from "@/data/settings"
@@ -22,65 +23,79 @@ const FILTERS: { id: string; label: string; keep: (game: GameRow) => boolean }[]
 export default function Games() {
   const games = useGames()
   const [filter, setFilter] = useState("all")
+  const [query, setQuery] = useState("")
   const [importing, setImporting] = useState(false)
   const keep = FILTERS.find((item) => item.id === filter)?.keep ?? (() => true)
-  const shown = games?.filter(keep) ?? []
+  const words = query.trim().toLowerCase()
+  const shown =
+    games?.filter(
+      (game) =>
+        keep(game) &&
+        (!words ||
+          `${game.white} ${game.black} ${game.opening ?? ""}`.toLowerCase().includes(words)),
+    ) ?? []
 
   return (
-    <Screen style={{ gap: 12 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-        <Text variant="title">Games</Text>
-        <Button
-          small
-          kind="secondary"
-          icon="download"
-          title="Import"
-          onPress={() => setImporting(true)}
-        />
-      </View>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={{ flexGrow: 0 }}
-        contentContainerStyle={{ gap: 8 }}
-      >
-        {FILTERS.map((item) => (
-          <Chip
-            key={item.id}
-            label={item.label}
-            selected={filter === item.id}
-            onPress={() => setFilter(item.id)}
+    <>
+      <TabScreen
+        title="Games"
+        actions={
+          <Button
+            small
+            kind="secondary"
+            icon="download"
+            title="Import"
+            onPress={() => setImporting(true)}
           />
-        ))}
-      </ScrollView>
-      {games === null ? (
-        <GameListSkeleton />
-      ) : (
-        <FlatList
-          data={shown}
-          keyExtractor={(game) => game.id}
-          renderItem={({ item }) => <GameCard game={item} />}
-          contentContainerStyle={{ gap: 10, paddingBottom: 24 }}
-          ListEmptyComponent={
-            <View style={{ gap: 12, paddingTop: 24 }}>
-              <Text soft>
-                {games.length
-                  ? "No games here. Try another filter."
-                  : "No games yet. Play Stockfish with the button below, or bring in your chess.com games."}
-              </Text>
-              {games.length ? null : (
-                <Button
-                  title="Import from chess.com"
-                  kind="secondary"
-                  onPress={() => setImporting(true)}
+        }
+        toolbar={
+          <>
+            <SearchField
+              value={query}
+              onChange={setQuery}
+              placeholder="Search players or openings"
+            />
+            <ChipRow>
+              {FILTERS.map((item) => (
+                <Chip
+                  key={item.id}
+                  label={item.label}
+                  selected={filter === item.id}
+                  onPress={() => setFilter(item.id)}
                 />
-              )}
-            </View>
-          }
-        />
-      )}
+              ))}
+            </ChipRow>
+          </>
+        }
+        list={{
+          data: games === null ? [] : shown,
+          keyExtractor: (game) => game.id,
+          renderItem: ({ item }) => <GameCard game={item} />,
+          ListEmptyComponent:
+            games === null ? (
+              <GameListSkeleton />
+            ) : (
+              <View style={{ gap: 12, paddingTop: 12 }}>
+                <Text soft>
+                  {!games.length
+                    ? "No games yet. Play Stockfish with the button below, or bring in your chess.com games."
+                    : words
+                      ? `No games match “${query.trim()}”.`
+                      : "No games here. Try another filter."}
+                </Text>
+                {games.length ? null : (
+                  <Button
+                    title="Import from chess.com"
+                    kind="secondary"
+                    onPress={() => setImporting(true)}
+                  />
+                )}
+              </View>
+            ),
+        }}
+      />
       <ImportSheet open={importing} onClose={() => setImporting(false)} />
-    </Screen>
+    </>
   )
 }
 

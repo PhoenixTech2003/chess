@@ -2,10 +2,11 @@ import { DIFFICULTIES, PUZZLE_SECTIONS } from "@chess/core"
 import type { PuzzleDifficulty } from "@chess/game"
 import { router } from "expo-router"
 import { useState } from "react"
-import { Pressable, ScrollView, View } from "react-native"
+import { Pressable, View } from "react-native"
 import { Icon } from "@/components/Icon"
 import { MiniBoard } from "@/components/MiniBoard"
-import { Chip, Screen, Text } from "@/components/ui"
+import { ChipRow, SearchField, TabScreen } from "@/components/TabScreen"
+import { Chip, Text } from "@/components/ui"
 import { useOwnPuzzles, usePuzzleStats, useStreaks } from "@/data/hooks"
 import { colors, fonts } from "@/theme"
 
@@ -14,77 +15,103 @@ export default function Puzzles() {
   const mine = useOwnPuzzles()
   const streaks = useStreaks()
   const [difficulty, setDifficulty] = useState<PuzzleDifficulty>("normal")
+  const [query, setQuery] = useState("")
   const open = (kind: string) =>
     router.push({ pathname: "/puzzles/[kind]", params: { kind, difficulty } })
 
+  // Every word typed has to start a word in the theme's name, description or section.
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  const matches = (text: string) => {
+    const own = text.toLowerCase().split(/[^\p{L}\d/]+/u)
+    return words.every((word) => own.some((each) => each.startsWith(word)))
+  }
+  const sections = PUZZLE_SECTIONS.map((section) => ({
+    ...section,
+    kinds: section.kinds.filter((kind) => matches(`${kind.name} ${kind.about} ${section.title}`)),
+  })).filter((section) => section.kinds.length > 0)
+  const showMine = mine.length > 0 && matches("your mistakes my own games")
+
+  function openFirst() {
+    const first = showMine ? "mine" : sections[0]?.kinds[0]?.value
+    if (first) open(first)
+  }
+
   return (
-    <Screen>
-      <ScrollView
-        contentContainerStyle={{ gap: 18, paddingBottom: 24 }}
-        showsVerticalScrollIndicator={false}
-      >
+    <TabScreen
+      title="Puzzles"
+      subtitle={
+        stats.solvedToday
+          ? `${stats.solvedToday} solved today. Swipe up for the next one.`
+          : "Pick a kind and they keep coming. Swipe up for the next one, down to go back."
+      }
+      actions={
+        streaks.puzzles.current > 0 ? (
+          <View
+            accessible
+            accessibilityLabel={`${streaks.puzzles.current} day puzzle streak`}
+            style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}
+          >
+            <Text style={{ fontFamily: fonts.heavy, fontSize: 22 }} color={colors.brass}>
+              {streaks.puzzles.current}
+            </Text>
+            <Text variant="small" soft>
+              {streaks.puzzles.current === 1 ? "day" : "days"} in a row
+            </Text>
+          </View>
+        ) : null
+      }
+      toolbar={
+        <>
+          <SearchField
+            value={query}
+            onChange={setQuery}
+            placeholder="Search themes"
+            onSubmit={openFirst}
+          />
+          <ChipRow>
+            {DIFFICULTIES.map((item) => (
+              <Chip
+                key={item.value}
+                label={item.name}
+                selected={difficulty === item.value}
+                onPress={() => setDifficulty(item.value)}
+              />
+            ))}
+          </ChipRow>
+        </>
+      }
+    >
+      {showMine ? (
+        <MistakesCard fens={mine.map((p) => p.startFen)} onPress={() => open("mine")} />
+      ) : null}
+      {sections.length === 0 && !showMine ? (
+        <Text soft>No themes match “{query.trim()}”. Try a word like mate, fork or endgame.</Text>
+      ) : null}
+      {sections.map((section) => (
         <View
-          style={{ flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between" }}
+          key={section.title}
+          style={{
+            backgroundColor: colors.panel,
+            borderRadius: 18,
+            paddingHorizontal: 16,
+            paddingTop: 14,
+            paddingBottom: 4,
+          }}
         >
-          <Text variant="title">Puzzles</Text>
-          {streaks.puzzles.current > 0 ? (
-            <View style={{ alignItems: "flex-end" }}>
-              <Text
-                style={{ fontFamily: fonts.heavy, fontSize: 30, lineHeight: 32 }}
-                color={colors.brass}
-              >
-                {streaks.puzzles.current}
-              </Text>
-              <Text variant="small" soft>
-                {streaks.puzzles.current === 1 ? "day" : "days"} in a row
-              </Text>
-            </View>
-          ) : null}
-        </View>
-        <Text soft>
-          {stats.solvedToday
-            ? `${stats.solvedToday} solved today. Swipe up for the next one.`
-            : "Pick a kind and they keep coming. Swipe up for the next one, down to go back."}
-        </Text>
-        <View style={{ flexDirection: "row", gap: 8 }}>
-          {DIFFICULTIES.map((item) => (
-            <Chip
-              key={item.value}
-              label={item.name}
-              selected={difficulty === item.value}
-              onPress={() => setDifficulty(item.value)}
+          <Text variant="smallStrong" soft style={{ marginBottom: 4 }}>
+            {section.title}
+          </Text>
+          {section.kinds.map((kind) => (
+            <KindCard
+              key={kind.value}
+              name={kind.name}
+              about={kind.about}
+              onPress={() => open(kind.value)}
             />
           ))}
         </View>
-        {mine.length > 0 ? (
-          <MistakesCard fens={mine.map((p) => p.startFen)} onPress={() => open("mine")} />
-        ) : null}
-        {PUZZLE_SECTIONS.map((section) => (
-          <View
-            key={section.title}
-            style={{
-              backgroundColor: colors.panel,
-              borderRadius: 18,
-              paddingHorizontal: 16,
-              paddingTop: 14,
-              paddingBottom: 4,
-            }}
-          >
-            <Text variant="smallStrong" soft style={{ marginBottom: 4 }}>
-              {section.title}
-            </Text>
-            {section.kinds.map((kind) => (
-              <KindCard
-                key={kind.value}
-                name={kind.name}
-                about={kind.about}
-                onPress={() => open(kind.value)}
-              />
-            ))}
-          </View>
-        ))}
-      </ScrollView>
-    </Screen>
+      ))}
+    </TabScreen>
   )
 }
 

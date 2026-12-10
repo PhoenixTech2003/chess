@@ -10,11 +10,11 @@ import { useValue } from "@legendapp/state/react"
 import { router } from "expo-router"
 import { useMemo, useState } from "react"
 import { Pressable, useWindowDimensions, View } from "react-native"
-import Svg, { Rect } from "react-native-svg"
 import { Icon } from "@/components/Icon"
 import { Iris } from "@/components/Iris"
 import { MiniBoard } from "@/components/MiniBoard"
 import { Skeleton } from "@/components/Skeleton"
+import { Logo } from "@/components/TabScreen"
 import { Screen, Text } from "@/components/ui"
 import { opponentOf, RESULT_TEXT, resultFor } from "@/data/games"
 import { useGames, useOwnPuzzles, usePuzzleStats, useStreaks } from "@/data/hooks"
@@ -172,12 +172,7 @@ function Wordmark() {
         borderColor: colors.line,
       }}
     >
-      <Svg width={22} height={22} viewBox="0 0 24 24">
-        <Rect x={0} y={0} width={12} height={12} fill={colors.brass} />
-        <Rect x={12} y={12} width={12} height={12} fill={colors.brass} />
-        <Rect x={12} y={0} width={12} height={12} fill={colors.lineStrong} />
-        <Rect x={0} y={12} width={12} height={12} fill={colors.lineStrong} />
-      </Svg>
+      <Logo />
       <Text style={{ fontFamily: fonts.heavy, fontSize: 20, letterSpacing: -0.2 }}>Chess</Text>
     </View>
   )
