@@ -70,8 +70,8 @@ export default function GameScreen() {
     over: !!game.outcome,
   })
   const [flipped, setFlipped] = useState(false)
-  // Iris's bubble needs room under the board.
-  const size = useBoardSize(coachOn ? 420 : 300)
+  // Iris stands a little above the bar; her bubble floats over the nameplate, taking no room.
+  const size = useBoardSize(coachOn ? 300 : 280)
   const savedId = useSaveWhenOver(game.outcome, game.moves.length, game.pgn, game.player)
   const orientation: Color = flipped ? (game.player === "w" ? "b" : "w") : game.player
 
@@ -81,15 +81,7 @@ export default function GameScreen() {
   }, [moveCount, haptics])
 
   const engineSide: Color = game.player === "w" ? "b" : "w"
-  const status = game.engineError
-    ? game.engineError
-    : !game.ready
-      ? "Waking Stockfish up…"
-      : game.thinking
-        ? "Stockfish is thinking…"
-        : game.turn === game.player
-          ? "Your move."
-          : ""
+  const side = game.player === "w" ? "White" : "Black"
 
   function leave() {
     if (game.outcome || moveCount === 0) return router.back()
@@ -147,7 +139,10 @@ export default function GameScreen() {
         <PlayerRow
           name="Stockfish"
           color={engineSide}
-          detail={game.thinking ? "Thinking…" : game.strength}
+          detail={
+            game.engineError ??
+            (!game.ready ? "Waking up…" : game.thinking ? "Thinking…" : game.strength)
+          }
           readClock={game.control ? () => game.clockFor(engineSide) ?? 0 : null}
           advantage={material[engineSide]}
           active={game.turn === engineSide && !outcome}
@@ -174,58 +169,63 @@ export default function GameScreen() {
         <PlayerRow
           name="You"
           color={game.player}
-          detail={game.player === "w" ? "White" : "Black"}
+          detail={
+            frame
+              ? "Looking back, tap the board to return"
+              : game.turn === game.player && game.ready && !outcome
+                ? `${side}, your move`
+                : side
+          }
           readClock={game.control ? () => game.clockFor(game.player) ?? 0 : null}
           advantage={material[game.player]}
           active={game.turn === game.player && !outcome}
         />
-        {coachOn ? (
-          // Room above the bar for her speech bubble, whose tail points down at her.
-          <View style={{ height: 112, justifyContent: "flex-end" }}>
-            {!frame && !outcome && dismissed !== coach.id && (coach.line || coach.pending) ? (
-              <IrisMessage
-                key={coach.id}
-                line={coach.pending ? "…" : (coach.line ?? "")}
-                tag={coach.tag}
-                done={!coach.pending && !coach.streaming}
-                onDismiss={dismiss}
-              />
-            ) : (
-              <Text soft variant="small" style={{ textAlign: "center", marginBottom: 8 }}>
-                {frame ? "Looking back. Tap the board to return." : outcome ? "" : status}
-              </Text>
-            )}
-          </View>
-        ) : (
-          <Text soft variant="small" style={{ textAlign: "center", minHeight: 20 }}>
-            {frame ? "Looking back. Tap the board to return." : outcome ? "" : status}
-          </Text>
-        )}
       </View>
-      <BottomBar
-        middle={
-          coachOn ? (
-            <IrisButton
-              mood={coach.mood}
-              said={coach.history.length}
-              onPress={() => setTimeline(true)}
+      <View style={{ zIndex: 1 }}>
+        {coachOn &&
+        !frame &&
+        !outcome &&
+        dismissed !== coach.id &&
+        (coach.line || coach.pending) ? (
+          // Her bubble floats above her, over the nameplate, with its tail down to her.
+          <View
+            pointerEvents="box-none"
+            style={{ position: "absolute", left: 0, right: 0, bottom: "100%", marginBottom: 24 }}
+          >
+            <IrisMessage
+              key={coach.id}
+              line={coach.pending ? "…" : (coach.line ?? "")}
+              tag={coach.tag}
+              done={!coach.pending && !coach.streaming}
+              onDismiss={dismiss}
             />
-          ) : null
-        }
-        items={[
-          { icon: "menu", label: "Options", onPress: () => setMenu(true) },
-          outcome
-            ? { icon: "eye", label: "Result", primary: true, onPress: () => setResultOpen(true) }
-            : { icon: "flag", label: "Resign", onPress: resign },
-          {
-            icon: "back",
-            label: "Back",
-            disabled: viewing === 0 || moveCount === 0,
-            onPress: () => step(-1),
-          },
-          { icon: "forward", label: "Forward", disabled: !looking, onPress: () => step(1) },
-        ]}
-      />
+          </View>
+        ) : null}
+        <BottomBar
+          middle={
+            coachOn ? (
+              <IrisButton
+                mood={coach.mood}
+                said={coach.history.length}
+                onPress={() => setTimeline(true)}
+              />
+            ) : null
+          }
+          items={[
+            { icon: "menu", label: "Options", onPress: () => setMenu(true) },
+            outcome
+              ? { icon: "eye", label: "Result", primary: true, onPress: () => setResultOpen(true) }
+              : { icon: "flag", label: "Resign", onPress: resign },
+            {
+              icon: "back",
+              label: "Back",
+              disabled: viewing === 0 || moveCount === 0,
+              onPress: () => step(-1),
+            },
+            { icon: "forward", label: "Forward", disabled: !looking, onPress: () => step(1) },
+          ]}
+        />
+      </View>
       <Sheet open={menu} onClose={() => setMenu(false)}>
         <Text variant="heading">Options</Text>
         <Button
