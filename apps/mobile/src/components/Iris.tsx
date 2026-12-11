@@ -13,11 +13,10 @@ import { Pressable, ScrollView, type TextStyle, View } from "react-native"
 import Animated, {
   Easing,
   FadeIn,
+  FadeOut,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
-  ZoomIn,
-  ZoomOut,
 } from "react-native-reanimated"
 import Svg, { Circle, ClipPath, Defs, Ellipse, G, Path, Rect } from "react-native-svg"
 import { colors, fonts, TONE_COLOR } from "@/theme"
@@ -285,8 +284,8 @@ export function IrisMessage({
 
   return (
     <Animated.View
-      entering={ZoomIn.springify().damping(14).stiffness(240)}
-      exiting={ZoomOut.duration(120)}
+      entering={FadeIn.duration(200)}
+      exiting={FadeOut.duration(200)}
       accessibilityLiveRegion="polite"
       style={{ alignSelf: "center", maxWidth: 300, minWidth: 140 }}
     >
