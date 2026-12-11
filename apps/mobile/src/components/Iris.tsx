@@ -9,14 +9,15 @@ import {
   IRIS_SKIN as SKIN,
 } from "@chess/game"
 import { type ReactNode, useEffect, useId } from "react"
-import { Pressable, ScrollView, View } from "react-native"
+import { Pressable, ScrollView, type TextStyle, View } from "react-native"
 import Animated, {
   Easing,
   FadeIn,
-  FadeOut,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
+  ZoomIn,
+  ZoomOut,
 } from "react-native-reanimated"
 import Svg, { Circle, ClipPath, Defs, Ellipse, G, Path, Rect } from "react-native-svg"
 import { colors, fonts, TONE_COLOR } from "@/theme"
@@ -233,11 +234,11 @@ export function IrisSays({
 }
 
 /** Her lines may carry *emphasis*; the phone shows it as bold. */
-function emphasis(line: string): ReactNode[] {
+function emphasis(line: string, strong?: TextStyle): ReactNode[] {
   return line.split(/\*([^*]+)\*/).map((part, index) =>
     index % 2 ? (
       // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one fixed line
-      <Text key={index} variant="bodyStrong">
+      <Text key={index} variant="bodyStrong" style={strong}>
         {part}
       </Text>
     ) : (
@@ -251,9 +252,22 @@ function readingTime(line: string): number {
   return Math.min(14_000, 5_000 + line.length * 50)
 }
 
+const PAPER = "#fbf6e9"
+const INK = "#141a24"
+const COMIC_TEXT = {
+  fontFamily: fonts.bold,
+  fontSize: 15,
+  lineHeight: 19,
+  letterSpacing: 0.4,
+  textTransform: "uppercase" as const,
+  color: INK,
+}
+
 /**
- * What Iris just said, as a message beside her face: a close button, and a bar that runs down
- * once her line is complete and closes the message when it empties. Give it a key per line.
+ * What Iris just said, as an old comic-book speech bubble: paper, an inked outline with a hard
+ * shadow, capital lettering and a tail pointing down at her in the bar. It pops in, has a close
+ * button, and a bar that runs down once her line is complete and closes it when it empties.
+ * Give it a key per line.
  */
 export function IrisMessage({
   line,
@@ -279,46 +293,97 @@ export function IrisMessage({
 
   return (
     <Animated.View
-      entering={FadeIn.duration(200)}
-      exiting={FadeOut.duration(150)}
+      entering={ZoomIn.springify().damping(12).stiffness(220)}
+      exiting={ZoomOut.duration(140)}
       accessibilityLiveRegion="polite"
-      style={{
-        height: 112,
-        backgroundColor: colors.panel,
-        borderRadius: 16,
-        borderWidth: 1,
-        borderColor: colors.lineStrong,
-        overflow: "hidden",
-      }}
+      style={{ marginBottom: 14, marginRight: 4 }}
     >
-      <View style={{ flex: 1, flexDirection: "row", paddingLeft: 14, paddingVertical: 9 }}>
-        <View style={{ flex: 1, justifyContent: "center", gap: 2 }}>
-          {tag ? (
-            <Text variant="label" color={TONE_COLOR[tag.tone]}>
-              {tag.text}
-            </Text>
-          ) : null}
-          <Text
-            numberOfLines={tag ? 3 : 4}
-            adjustsFontSizeToFit
-            minimumFontScale={0.7}
-            style={TEXT_BODY}
-          >
-            {emphasis(line)}
-          </Text>
-        </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Dismiss"
-          onPress={onDismiss}
-          hitSlop={8}
-          style={{ width: 36, alignItems: "center", paddingTop: 2 }}
+      <View style={{ transform: [{ rotate: "-1deg" }] }}>
+        {/* The hard shadow, printed slightly off the bubble. */}
+        <View
+          style={{
+            position: "absolute",
+            top: 4,
+            left: 4,
+            right: -4,
+            bottom: -4,
+            borderRadius: 26,
+            backgroundColor: INK,
+          }}
+        />
+        <View
+          style={{
+            minHeight: 84,
+            backgroundColor: PAPER,
+            borderRadius: 26,
+            borderWidth: 2.5,
+            borderColor: INK,
+            paddingLeft: 18,
+            paddingRight: 6,
+            paddingTop: tag ? 14 : 10,
+            paddingBottom: 10,
+            gap: 6,
+          }}
         >
-          <Icon name="close" size={16} color={colors.inkDim} />
-        </Pressable>
-      </View>
-      <View style={{ height: 3, backgroundColor: colors.line }}>
-        <Animated.View style={[{ height: 3, backgroundColor: colors.brass }, bar]} />
+          <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
+            <Text
+              numberOfLines={3}
+              adjustsFontSizeToFit
+              minimumFontScale={0.7}
+              style={[COMIC_TEXT, { flex: 1 }]}
+            >
+              {emphasis(line, { ...COMIC_TEXT, fontFamily: fonts.heavy })}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss"
+              onPress={onDismiss}
+              hitSlop={10}
+              style={{ width: 30, alignItems: "center" }}
+            >
+              <Icon name="close" size={16} color={INK} />
+            </Pressable>
+          </View>
+          <View style={{ height: 4, marginRight: 12, borderRadius: 2, backgroundColor: "#e6dcc4" }}>
+            <Animated.View style={[{ height: 4, borderRadius: 2, backgroundColor: INK }, bar]} />
+          </View>
+        </View>
+        {/* The tail, down to Iris in the middle of the bar. Its fill covers the bubble's outline. */}
+        <Svg
+          width={30}
+          height={18}
+          viewBox="0 0 30 18"
+          style={{ position: "absolute", bottom: -15, left: "50%", marginLeft: -15 }}
+        >
+          <Path d="M0 0 L30 0 L15 17 Z" fill={PAPER} />
+          <Path
+            d="M1 1 L15 17 L29 1"
+            fill="none"
+            stroke={INK}
+            strokeWidth={2.5}
+            strokeLinejoin="round"
+          />
+        </Svg>
+        {tag ? (
+          // A caption box stuck on the corner, as comics label a panel.
+          <View
+            style={{
+              position: "absolute",
+              top: -11,
+              left: 16,
+              transform: [{ rotate: "-4deg" }],
+              backgroundColor: tag.tone === "muted" ? colors.inkSoft : TONE_COLOR[tag.tone],
+              borderWidth: 2,
+              borderColor: INK,
+              paddingHorizontal: 8,
+              paddingVertical: 1,
+            }}
+          >
+            <Text style={[COMIC_TEXT, { fontFamily: fonts.heavy, fontSize: 12, lineHeight: 16 }]}>
+              {tag.text}!
+            </Text>
+          </View>
+        ) : null}
       </View>
     </Animated.View>
   )

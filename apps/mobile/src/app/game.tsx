@@ -8,6 +8,7 @@ import {
   framesOf,
   gameFromPgn,
   groupCaptured,
+  type IrisMood,
   materialAdvantage,
   type Outcome,
   outcomeTitle,
@@ -179,53 +180,21 @@ export default function GameScreen() {
           active={game.turn === game.player && !outcome}
         />
         {coachOn ? (
-          // Iris keeps her place under the board; tapping her shows all she has said this game.
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 14, height: 112 }}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Iris’s commentary"
-              accessibilityHint="Shows everything she has said this game"
-              onPress={() => setTimeline(true)}
-              hitSlop={6}
-              style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
-            >
-              <Iris mood={coach.mood} size={52} />
-              {coach.history.length > 0 ? (
-                <View
-                  style={{
-                    position: "absolute",
-                    right: -4,
-                    bottom: -2,
-                    minWidth: 20,
-                    height: 20,
-                    paddingHorizontal: 5,
-                    borderRadius: 10,
-                    backgroundColor: colors.brass,
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
-                >
-                  <Text style={{ fontFamily: fonts.bold, fontSize: 11 }} color={colors.onBrass}>
-                    {coach.history.length}
-                  </Text>
-                </View>
-              ) : null}
-            </Pressable>
-            <View style={{ flex: 1 }}>
-              {!frame && !outcome && dismissed !== coach.id && (coach.line || coach.pending) ? (
-                <IrisMessage
-                  key={coach.id}
-                  line={coach.pending ? "…" : (coach.line ?? "")}
-                  tag={coach.tag}
-                  done={!coach.pending && !coach.streaming}
-                  onDismiss={dismiss}
-                />
-              ) : (
-                <Text soft variant="small">
-                  {frame ? "Looking back. Tap the board to return." : outcome ? "" : status}
-                </Text>
-              )}
-            </View>
+          // Room above the bar for her speech bubble, whose tail points down at her.
+          <View style={{ height: 112, justifyContent: "flex-end" }}>
+            {!frame && !outcome && dismissed !== coach.id && (coach.line || coach.pending) ? (
+              <IrisMessage
+                key={coach.id}
+                line={coach.pending ? "…" : (coach.line ?? "")}
+                tag={coach.tag}
+                done={!coach.pending && !coach.streaming}
+                onDismiss={dismiss}
+              />
+            ) : (
+              <Text soft variant="small" style={{ textAlign: "center", marginBottom: 8 }}>
+                {frame ? "Looking back. Tap the board to return." : outcome ? "" : status}
+              </Text>
+            )}
           </View>
         ) : (
           <Text soft variant="small" style={{ textAlign: "center", minHeight: 20 }}>
@@ -234,6 +203,15 @@ export default function GameScreen() {
         )}
       </View>
       <BottomBar
+        middle={
+          coachOn ? (
+            <IrisButton
+              mood={coach.mood}
+              said={coach.history.length}
+              onPress={() => setTimeline(true)}
+            />
+          ) : null
+        }
         items={[
           { icon: "menu", label: "Options", onPress: () => setMenu(true) },
           outcome
@@ -556,5 +534,61 @@ function ResultCard({
         <Button title="Play again" kind="secondary" style={{ flex: 1 }} onPress={again} />
       </View>
     </View>
+  )
+}
+
+/** Iris in the middle of the bar, standing a little above it; tapping her shows her commentary. */
+function IrisButton({
+  mood,
+  said,
+  onPress,
+}: {
+  mood: IrisMood
+  /** How many lines she has said, shown as a badge. */
+  said: number
+  onPress: () => void
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Iris’s commentary"
+      accessibilityHint="Shows everything she has said this game"
+      onPress={onPress}
+      hitSlop={6}
+      style={({ pressed }) => ({
+        flex: 1,
+        alignItems: "center",
+        marginTop: -18,
+        opacity: pressed ? 0.7 : 1,
+      })}
+    >
+      <Iris mood={mood} size={60} />
+      {said > 0 ? (
+        <View
+          style={{
+            position: "absolute",
+            top: 0,
+            left: "50%",
+            marginLeft: 16,
+            minWidth: 20,
+            height: 20,
+            paddingHorizontal: 5,
+            borderRadius: 10,
+            borderWidth: 2,
+            borderColor: colors.ground,
+            backgroundColor: colors.brass,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <Text
+            style={{ fontFamily: fonts.bold, fontSize: 11, lineHeight: 13 }}
+            color={colors.onBrass}
+          >
+            {said}
+          </Text>
+        </View>
+      ) : null}
+    </Pressable>
   )
 }
