@@ -1,4 +1,11 @@
-import { type Advantage, describeClock, formatClock } from "@chess/game"
+import {
+  type Advantage,
+  CAPTURED_GLYPHS,
+  describeCaptured,
+  describeClock,
+  formatClock,
+  groupCaptured,
+} from "@chess/game"
 import type { Color } from "chess.js"
 import { motion } from "motion/react"
 import { useEffect, useState } from "react"
@@ -11,29 +18,10 @@ export type PlayerCardProps = {
    * it runs, so the rest of the game screen doesn't re-render ten times a second. */
   readClock: (() => number) | null
   active: boolean
-  /** What this side is up in material, shown beside the name. */
+  /** The points this side is ahead, shown beside the name, and the pieces it has captured. */
   advantage?: Advantage
   /** A bare nameplate beside the board: no card, and only the clock lights up on this side's turn. */
   plate?: boolean
-}
-
-const GLYPHS = {
-  q: "\u265B\uFE0E",
-  r: "\u265C\uFE0E",
-  b: "\u265D\uFE0E",
-  n: "\u265E\uFE0E",
-  p: "\u265F\uFE0E",
-}
-const NAMES = { q: "queen", r: "rook", b: "bishop", n: "knight", p: "pawn" }
-
-function describeAdvantage(advantage: Advantage): string {
-  const counts = new Map<string, number>()
-  for (const piece of advantage.pieces) counts.set(piece, (counts.get(piece) ?? 0) + 1)
-  const pieces = [...counts].map(
-    ([type, n]) => `${n} ${NAMES[type as keyof typeof NAMES]}${n === 1 ? "" : "s"}`,
-  )
-  const points = advantage.points ? `, ahead by ${advantage.points}` : ""
-  return `Up ${pieces.join(", ")}${points}`
 }
 
 export function PlayerCard({
@@ -45,7 +33,7 @@ export function PlayerCard({
   advantage,
   plate = false,
 }: PlayerCardProps) {
-  const opponent = color === "w" ? "b" : "w"
+  const captured = advantage ? groupCaptured(advantage.captured) : []
   const lit = active && !plate
   return (
     <section
@@ -65,38 +53,32 @@ export function PlayerCard({
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-2.5">
             <span className="text-[17px] font-bold">{name}</span>
-            {advantage && advantage.pieces.length > 0 && (
-              <span className="flex min-w-0 items-center gap-1.5">
-                <span className="sr-only">{describeAdvantage(advantage)}</span>
-                {/* Black pieces are near-black and white ones near-white, so each side's sit on a
-                    backing they stand out against, on the navy card and the brass one alike. */}
-                <span
-                  aria-hidden="true"
-                  data-color={opponent}
-                  className="flex -space-x-0.5 truncate rounded-md bg-[#c9d0db] px-1 data-[color=w]:bg-sunk"
-                >
-                  {advantage.pieces.map((type, index) => (
-                    <span
-                      // biome-ignore lint/suspicious/noArrayIndexKey: repeated pieces are identical and never reorder
-                      key={`${type}-${index}`}
-                      data-slot="chessboard-piece"
-                      data-color={opponent}
-                      className="text-[17px]! [text-shadow:none]!"
-                    >
-                      {GLYPHS[type]}
-                    </span>
-                  ))}
-                </span>
-                {advantage.points > 0 && (
-                  <span aria-hidden="true" className="text-sm font-bold tabular-nums">
-                    +{advantage.points}
-                  </span>
-                )}
+            {advantage && advantage.points > 0 && (
+              <span className="rounded-full bg-sunk/60 px-2 py-0.5 text-xs font-bold tabular-nums">
+                +{advantage.points} {advantage.points === 1 ? "point" : "points"}
               </span>
             )}
           </span>
-          <span className={`text-sm ${lit ? "text-on-brass-muted" : "text-ink-faint"}`}>
-            {detail}
+          <span
+            className={`flex min-w-0 items-center gap-2 text-sm ${lit ? "text-on-brass-muted" : "text-ink-faint"}`}
+          >
+            <span className="truncate">{detail}</span>
+            {captured.length > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="sr-only">{describeCaptured(captured)}</span>
+                <span aria-hidden="true" className="flex shrink-0 items-center gap-1.5">
+                  {captured.map(([type, n]) => (
+                    <span key={type} className="flex items-baseline">
+                      <span className="font-pieces text-[17px] leading-none">
+                        {CAPTURED_GLYPHS[type]}
+                      </span>
+                      {n > 1 && <span className="text-xs font-semibold tabular-nums">{n}</span>}
+                    </span>
+                  ))}
+                </span>
+              </>
+            )}
           </span>
         </div>
       </div>

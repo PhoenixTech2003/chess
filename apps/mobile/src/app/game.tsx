@@ -1,9 +1,14 @@
 import { type GameSetup, type Side, useChessGame, useCoach } from "@chess/core"
 import {
+  type Advantage,
+  CAPTURED_GLYPHS,
   clampElo,
+  describeCaptured,
   formatClock,
   framesOf,
   gameFromPgn,
+  groupCaptured,
+  materialAdvantage,
   type Outcome,
   outcomeTitle,
   TIME_CONTROLS,
@@ -108,6 +113,8 @@ export default function GameScreen() {
   const shownPgn = looking ? game.pgn() : ""
   const frames = useMemo(() => (shownPgn ? framesOf(shownPgn) : []), [shownPgn])
   const frame = viewing === null ? null : frames[viewing]
+  const shownPieces = frame?.pieces ?? game.pieces
+  const material = useMemo(() => materialAdvantage(shownPieces), [shownPieces])
   const outcome = game.outcome
   useEffect(() => {
     if (outcome) setResultOpen(true)
@@ -136,12 +143,13 @@ export default function GameScreen() {
           color={engineSide}
           detail={game.thinking ? "Thinking…" : game.strength}
           readClock={game.control ? () => game.clockFor(engineSide) ?? 0 : null}
+          advantage={material[engineSide]}
           active={game.turn === engineSide && !outcome}
         />
         <View style={{ alignItems: "center", marginHorizontal: -12 }}>
           <Board
             size={size}
-            pieces={frame?.pieces ?? game.pieces}
+            pieces={shownPieces}
             orientation={orientation}
             selected={frame ? null : game.selected}
             targets={showTargets && !frame ? game.targets : []}
@@ -162,6 +170,7 @@ export default function GameScreen() {
           color={game.player}
           detail={game.player === "w" ? "White" : "Black"}
           readClock={game.control ? () => game.clockFor(game.player) ?? 0 : null}
+          advantage={material[game.player]}
           active={game.turn === game.player && !outcome}
         />
         {coachOn && !frame && !outcome && (coach.line || coach.pending) ? (
@@ -297,6 +306,7 @@ function PlayerRow({
   detail,
   readClock,
   active,
+  advantage,
 }: {
   name: string
   color: Color
@@ -304,7 +314,10 @@ function PlayerRow({
   /** Null when untimed. The clock redraws itself, so the board doesn't re-render as it ticks. */
   readClock: (() => number) | null
   active: boolean
+  /** The points this side is ahead, beside the name, and the pieces it has captured. */
+  advantage: Advantage
 }) {
+  const captured = groupCaptured(advantage.captured)
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 4 }}>
       <View
@@ -320,10 +333,51 @@ function PlayerRow({
         <SvgXml xml={PIECE_SVGS[`${color}k`] ?? null} width={30} height={30} />
       </View>
       <View style={{ flex: 1 }}>
-        <Text variant="bodyStrong">{name}</Text>
-        <Text variant="small" soft>
-          {detail}
-        </Text>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <Text variant="bodyStrong">{name}</Text>
+          {advantage.points > 0 ? (
+            <View
+              style={{
+                borderRadius: 999,
+                backgroundColor: colors.sunk,
+                paddingHorizontal: 8,
+                paddingVertical: 2,
+              }}
+            >
+              <Text variant="smallStrong" style={{ fontVariant: ["tabular-nums"] }}>
+                +{advantage.points} {advantage.points === 1 ? "point" : "points"}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <Text variant="small" soft numberOfLines={1} style={{ flexShrink: 1 }}>
+            {detail}
+          </Text>
+          {captured.length > 0 ? (
+            <View
+              accessible
+              accessibilityLabel={describeCaptured(captured)}
+              style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
+            >
+              <Text variant="small" soft>
+                ·
+              </Text>
+              {captured.map(([type, n]) => (
+                <View key={type} style={{ flexDirection: "row", alignItems: "baseline" }}>
+                  <Text style={{ fontFamily: fonts.pieces, fontSize: 16 }} color={colors.inkFaint}>
+                    {CAPTURED_GLYPHS[type]}
+                  </Text>
+                  {n > 1 ? (
+                    <Text variant="small" soft style={{ fontVariant: ["tabular-nums"] }}>
+                      {n}
+                    </Text>
+                  ) : null}
+                </View>
+              ))}
+            </View>
+          ) : null}
+        </View>
       </View>
       {readClock ? <Clock read={readClock} active={active} /> : null}
     </View>
