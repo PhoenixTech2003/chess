@@ -26,7 +26,20 @@ export type CoachApi = {
 /** Her recorded reactions, where the app can play them. */
 export type CoachVoice = { react(mood: IrisMood): void; hush(): void }
 
+/** One thing Iris said, and the move it was about. */
+export type CoachRemark = {
+  /** Moves played when it was said: the position after the move she spoke about. */
+  ply: number
+  san: string
+  color: Color
+  mood: IrisMood
+  tag: CoachTag | null
+  line: string
+}
+
 export type CoachState = {
+  /** Counts up with each line she starts, so a screen can tell one line from the next. */
+  id: number
   mood: IrisMood
   tag: CoachTag | null
   line: string | null
@@ -36,9 +49,12 @@ export type CoachState = {
   streaming: boolean
   arrow: { from: Square; to: Square } | null
   mark: { square: Square; rating: MoveRating } | null
+  /** Everything she has said this game, oldest first. Taking a move back drops what followed. */
+  history: CoachRemark[]
 }
 
-const IDLE: CoachState = {
+const IDLE: Omit<CoachState, "history"> = {
+  id: 0,
   mood: "neutral",
   tag: null,
   line: null,
@@ -47,6 +63,8 @@ const IDLE: CoachState = {
   arrow: null,
   mark: null,
 }
+
+const SLIPPED: CoachTag = { text: "They slipped", tone: "good" }
 
 const TAGS: Record<MoveRating, CoachTag | null> = {
   best: { text: "Great find", tone: "good" },
@@ -71,7 +89,8 @@ export function useCoach(input: {
   over: boolean
 }): CoachState {
   const { enabled, api, voice, moves, player, over } = input
-  const [state, setState] = useState<CoachState>(IDLE)
+  const [state, setState] = useState(IDLE)
+  const [history, setHistory] = useState<CoachRemark[]>([])
   // Bumped on take-back and on switching Iris off, so late answers for old moves are dropped.
   const epoch = useRef(0)
   const seen = useRef(0)
@@ -113,6 +132,7 @@ export function useCoach(input: {
       epoch.current++
       seen.current = count
       streak.current = 0
+      setHistory((said) => said.filter((remark) => remark.ply <= count))
       setState((current) => ({
         ...current,
         arrow: null,
@@ -168,6 +188,7 @@ export function useCoach(input: {
         const speaks = worthComment(review.rating, mood)
         streak.current = wrong ? streak.current + 1 : 0
         setState({
+          id: speaks ? ++speech.current : speech.current,
           mood,
           tag: speaks ? TAGS[review.rating] : null,
           line: null,
@@ -192,10 +213,12 @@ export function useCoach(input: {
           }
         }
       } else if (engineSlipped(review)) {
+        const id = ++speech.current
         setState((current) => ({
           ...current,
+          id,
           mood: "smug",
-          tag: { text: "They slipped", tone: "good" },
+          tag: SLIPPED,
           line: null,
           pending: true,
           streaming: false,
@@ -217,7 +240,8 @@ export function useCoach(input: {
         event.mover === "engine" ? "smug" : moodForPlayerMove(review.rating, move)
       // Her reaction plays the moment the move is rated, while Gemma writes her line.
       voiceRef.current?.react(face)
-      const asked = ++speech.current
+      const asked = speech.current
+      const tag = event.mover === "engine" ? SLIPPED : TAGS[review.rating]
       const latest = () => live() && asked === speech.current
       const line = await apiRef.current.speak(event, (text) => {
         if (latest())
@@ -225,12 +249,17 @@ export function useCoach(input: {
       })
       if (!latest()) return
       setState((current) => ({ ...current, line, pending: false, streaming: false }))
+      if (line.trim())
+        setHistory((said) => [
+          ...said,
+          { ply: count, san: move.san, color: move.color, mood: face, tag, line },
+        ])
     })().catch(() => {
       if (live()) setState((current) => ({ ...current, pending: false, streaming: false }))
     })
   }, [enabled, moves, player, over])
 
-  return enabled ? state : { ...IDLE, mood: "asleep" }
+  return enabled ? { ...state, history } : { ...IDLE, mood: "asleep", history }
 }
 
 /** Early on is the opening; once most pieces (not pawns) are gone it's the endgame. */

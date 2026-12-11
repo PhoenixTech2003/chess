@@ -1,3 +1,4 @@
+import type { CoachRemark } from "@chess/core"
 import {
   type CoachTag,
   IRIS_HAIR as HAIR,
@@ -7,11 +8,19 @@ import {
   type IrisMood,
   IRIS_SKIN as SKIN,
 } from "@chess/game"
-import { useId } from "react"
-import { View } from "react-native"
-import Animated, { FadeIn } from "react-native-reanimated"
+import { type ReactNode, useEffect, useId } from "react"
+import { Pressable, ScrollView, View } from "react-native"
+import Animated, {
+  Easing,
+  FadeIn,
+  FadeOut,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated"
 import Svg, { Circle, ClipPath, Defs, Ellipse, G, Path, Rect } from "react-native-svg"
 import { colors, fonts, TONE_COLOR } from "@/theme"
+import { Icon } from "./Icon"
 import { Text } from "./ui"
 
 /** Iris, drawn from the same face data as on desktop. */
@@ -169,8 +178,6 @@ export function IrisSays({
    */
   fixed?: boolean
 }) {
-  // Her lines may carry *emphasis*; the phone shows it as bold.
-  const parts = line.split(/\*([^*]+)\*/)
   return (
     <View style={{ flexDirection: "row", gap: 14, alignItems: "flex-start" }}>
       <Iris mood={mood} size={size} />
@@ -217,19 +224,166 @@ export function IrisSays({
             minimumFontScale={0.7}
             style={[TEXT_BODY, { color: colors.ink }]}
           >
-            {parts.map((part, index) =>
-              index % 2 ? (
-                // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one fixed line
-                <Text key={index} variant="bodyStrong">
-                  {part}
-                </Text>
-              ) : (
-                part
-              ),
-            )}
+            {emphasis(line)}
           </Animated.Text>
         </View>
       </View>
     </View>
+  )
+}
+
+/** Her lines may carry *emphasis*; the phone shows it as bold. */
+function emphasis(line: string): ReactNode[] {
+  return line.split(/\*([^*]+)\*/).map((part, index) =>
+    index % 2 ? (
+      // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one fixed line
+      <Text key={index} variant="bodyStrong">
+        {part}
+      </Text>
+    ) : (
+      part
+    ),
+  )
+}
+
+/** How long a finished line stays: long enough to read it. */
+function readingTime(line: string): number {
+  return Math.min(14_000, 5_000 + line.length * 50)
+}
+
+/**
+ * What Iris just said, as a message beside her face: a close button, and a bar that runs down
+ * once her line is complete and closes the message when it empties. Give it a key per line.
+ */
+export function IrisMessage({
+  line,
+  tag,
+  done,
+  onDismiss,
+}: {
+  line: string
+  tag: CoachTag | null
+  /** Her line has finished arriving, so the bar can start. */
+  done: boolean
+  onDismiss: () => void
+}) {
+  const left = useSharedValue(1)
+  const bar = useAnimatedStyle(() => ({ width: `${left.value * 100}%` }))
+  useEffect(() => {
+    if (!done) return
+    const duration = readingTime(line)
+    left.value = withTiming(0, { duration, easing: Easing.linear })
+    const timer = setTimeout(onDismiss, duration)
+    return () => clearTimeout(timer)
+  }, [done, line, left, onDismiss])
+
+  return (
+    <Animated.View
+      entering={FadeIn.duration(200)}
+      exiting={FadeOut.duration(150)}
+      accessibilityLiveRegion="polite"
+      style={{
+        height: 112,
+        backgroundColor: colors.panel,
+        borderRadius: 16,
+        borderWidth: 1,
+        borderColor: colors.lineStrong,
+        overflow: "hidden",
+      }}
+    >
+      <View style={{ flex: 1, flexDirection: "row", paddingLeft: 14, paddingVertical: 9 }}>
+        <View style={{ flex: 1, justifyContent: "center", gap: 2 }}>
+          {tag ? (
+            <Text variant="label" color={TONE_COLOR[tag.tone]}>
+              {tag.text}
+            </Text>
+          ) : null}
+          <Text
+            numberOfLines={tag ? 3 : 4}
+            adjustsFontSizeToFit
+            minimumFontScale={0.7}
+            style={TEXT_BODY}
+          >
+            {emphasis(line)}
+          </Text>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Dismiss"
+          onPress={onDismiss}
+          hitSlop={8}
+          style={{ width: 36, alignItems: "center", paddingTop: 2 }}
+        >
+          <Icon name="close" size={16} color={colors.inkDim} />
+        </Pressable>
+      </View>
+      <View style={{ height: 3, backgroundColor: colors.line }}>
+        <Animated.View style={[{ height: 3, backgroundColor: colors.brass }, bar]} />
+      </View>
+    </Animated.View>
+  )
+}
+
+/** "12. Nf3" for White's move, "12… Nf6" for Black's. */
+function moveLabel({ ply, san, color }: CoachRemark): string {
+  const number = Math.ceil(ply / 2)
+  return color === "w" ? `${number}. ${san}` : `${number}… ${san}`
+}
+
+/** Everything Iris has said this game, each with its move; picking one shows that position. */
+export function IrisTimeline({
+  history,
+  current,
+  onPick,
+}: {
+  history: readonly CoachRemark[]
+  /** The ply on the board now, to mark the line about it. */
+  current: number
+  onPick: (ply: number) => void
+}) {
+  if (!history.length)
+    return (
+      <Text soft style={{ paddingVertical: 12 }}>
+        Iris hasn’t said anything yet. She speaks up when a move matters.
+      </Text>
+    )
+  return (
+    <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 8 }}>
+      {history.map((remark) => {
+        const here = remark.ply === current
+        return (
+          <Pressable
+            key={`${remark.ply}-${remark.line}`}
+            accessibilityRole="button"
+            accessibilityHint="Shows the board after this move"
+            onPress={() => onPick(remark.ply)}
+            style={({ pressed }) => ({
+              flexDirection: "row",
+              gap: 12,
+              padding: 12,
+              borderRadius: 14,
+              borderWidth: 1,
+              borderColor: here ? colors.brass : colors.line,
+              backgroundColor: pressed ? colors.hover : colors.well,
+            })}
+          >
+            <Iris mood={remark.mood} size={36} />
+            <View style={{ flex: 1, gap: 2 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <Text variant="smallStrong">{moveLabel(remark)}</Text>
+                {remark.tag ? (
+                  <Text variant="label" color={TONE_COLOR[remark.tag.tone]}>
+                    {remark.tag.text}
+                  </Text>
+                ) : null}
+              </View>
+              <Text variant="small" color={colors.inkSoft}>
+                {emphasis(remark.line)}
+              </Text>
+            </View>
+          </Pressable>
+        )
+      })}
+    </ScrollView>
   )
 }

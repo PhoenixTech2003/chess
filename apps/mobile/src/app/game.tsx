@@ -18,12 +18,12 @@ import type { Color, PieceSymbol } from "chess.js"
 import { randomUUID } from "expo-crypto"
 import * as Haptics from "expo-haptics"
 import { router, useLocalSearchParams } from "expo-router"
-import { type ComponentRef, useEffect, useMemo, useRef, useState } from "react"
+import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Alert, Pressable, ScrollView, View } from "react-native"
 import { SvgXml } from "react-native-svg"
 import { Board } from "@/components/Board"
 import { BottomBar } from "@/components/BottomBar"
-import { IrisSays } from "@/components/Iris"
+import { Iris, IrisMessage, IrisSays, IrisTimeline } from "@/components/Iris"
 import { PIECE_SVGS } from "@/components/pieces"
 import { Sheet } from "@/components/Sheet"
 import { Button, IconButton, Screen, Text } from "@/components/ui"
@@ -109,6 +109,11 @@ export default function GameScreen() {
   const [viewing, setViewing] = useState<number | null>(null)
   const [menu, setMenu] = useState(false)
   const [resultOpen, setResultOpen] = useState(false)
+  const [timeline, setTimeline] = useState(false)
+  // The line the player closed, or that ran its time; the next one shows again.
+  const [dismissed, setDismissed] = useState(0)
+  const coachId = coach.id
+  const dismiss = useCallback(() => setDismissed(coachId), [coachId])
   const looking = viewing !== null
   const shownPgn = looking ? game.pgn() : ""
   const frames = useMemo(() => (shownPgn ? framesOf(shownPgn) : []), [shownPgn])
@@ -173,14 +178,55 @@ export default function GameScreen() {
           advantage={material[game.player]}
           active={game.turn === game.player && !outcome}
         />
-        {coachOn && !frame && !outcome && (coach.line || coach.pending) ? (
-          <IrisSays
-            mood={coach.mood}
-            tag={coach.tag}
-            line={coach.pending ? "…" : (coach.line ?? "")}
-            size={44}
-            fixed
-          />
+        {coachOn ? (
+          // Iris keeps her place under the board; tapping her shows all she has said this game.
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 14, height: 112 }}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Iris’s commentary"
+              accessibilityHint="Shows everything she has said this game"
+              onPress={() => setTimeline(true)}
+              hitSlop={6}
+              style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+            >
+              <Iris mood={coach.mood} size={52} />
+              {coach.history.length > 0 ? (
+                <View
+                  style={{
+                    position: "absolute",
+                    right: -4,
+                    bottom: -2,
+                    minWidth: 20,
+                    height: 20,
+                    paddingHorizontal: 5,
+                    borderRadius: 10,
+                    backgroundColor: colors.brass,
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <Text style={{ fontFamily: fonts.bold, fontSize: 11 }} color={colors.onBrass}>
+                    {coach.history.length}
+                  </Text>
+                </View>
+              ) : null}
+            </Pressable>
+            <View style={{ flex: 1 }}>
+              {!frame && !outcome && dismissed !== coach.id && (coach.line || coach.pending) ? (
+                <IrisMessage
+                  key={coach.id}
+                  line={coach.pending ? "…" : (coach.line ?? "")}
+                  tag={coach.tag}
+                  done={!coach.pending && !coach.streaming}
+                  onDismiss={dismiss}
+                />
+              ) : (
+                <Text soft variant="small">
+                  {frame ? "Looking back. Tap the board to return." : outcome ? "" : status}
+                </Text>
+              )}
+            </View>
+          </View>
         ) : (
           <Text soft variant="small" style={{ textAlign: "center", minHeight: 20 }}>
             {frame ? "Looking back. Tap the board to return." : outcome ? "" : status}
@@ -231,6 +277,17 @@ export default function GameScreen() {
           onPress={() => {
             setMenu(false)
             leave()
+          }}
+        />
+      </Sheet>
+      <Sheet open={timeline} onClose={() => setTimeline(false)}>
+        <Text variant="heading">Iris’s commentary</Text>
+        <IrisTimeline
+          history={coach.history}
+          current={viewing ?? moveCount}
+          onPick={(ply) => {
+            setViewing(ply >= moveCount ? null : ply)
+            setTimeline(false)
           }}
         />
       </Sheet>
