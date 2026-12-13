@@ -21,14 +21,15 @@ import { randomUUID } from "expo-crypto"
 import * as Haptics from "expo-haptics"
 import { router, useLocalSearchParams } from "expo-router"
 import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { Alert, Pressable, ScrollView, useWindowDimensions, View } from "react-native"
+import { Alert, Pressable, ScrollView, View } from "react-native"
 import { SvgXml } from "react-native-svg"
 import { Board } from "@/components/Board"
-import { BoardSpace } from "@/components/BoardSpace"
+import { BoardLayout, BoardSpace, useBoardLayout } from "@/components/BoardSpace"
 import { BottomBar } from "@/components/BottomBar"
 import { Icon } from "@/components/Icon"
 import { Iris, IrisMessage, IrisSays, IrisTimeline } from "@/components/Iris"
 import { timeName } from "@/components/MatchOptions"
+import { MoveTable } from "@/components/MoveTable"
 import { PromotionSheet } from "@/components/PromotionSheet"
 import { PIECE_SVGS } from "@/components/pieces"
 import { Sheet } from "@/components/Sheet"
@@ -81,9 +82,9 @@ export default function GameScreen() {
     over: !!game.outcome,
   })
   const [flipped, setFlipped] = useState(false)
-  const { width, height } = useWindowDimensions()
+  const { wide, height } = useBoardLayout()
   const compact = height < 740
-  const short = height < 680
+  const short = !wide && height < 680
   const savedId = useSaveWhenOver(game.outcome, game.moves.length, game.pgn, game.player)
   const orientation: Color = flipped ? (game.player === "w" ? "b" : "w") : game.player
 
@@ -160,50 +161,72 @@ export default function GameScreen() {
         overflow: "hidden",
       }}
     >
-      <MoveStrip
-        moves={sans}
-        current={viewing === null ? moveCount : viewing}
-        onPick={(ply) => setViewing(ply >= moveCount ? null : ply)}
-      />
+      <MoveStrip moves={sans} current={viewing === null ? moveCount : viewing} onPick={pickMove} />
     </View>
   )
   function takeBack() {
     setViewing(null)
     game.takeBack()
   }
+  function pickMove(ply: number) {
+    setViewing(ply >= moveCount ? null : ply)
+  }
+  const opponent = (
+    <PlayerRow
+      name="Stockfish"
+      engine
+      color={engineSide}
+      detail={
+        game.engineError ??
+        (!game.ready ? "Waking up…" : game.thinking ? "Thinking…" : game.strength)
+      }
+      readClock={game.control ? () => game.clockFor(engineSide) ?? 0 : null}
+      advantage={material[engineSide]}
+      active={game.turn === engineSide && !outcome}
+    />
+  )
+  const you = (
+    <PlayerRow
+      name="You"
+      engine={false}
+      color={game.player}
+      detail={
+        frame
+          ? "Tap board to return"
+          : game.turn === game.player && game.ready && !outcome
+            ? `${side}, your move`
+            : side
+      }
+      readClock={game.control ? () => game.clockFor(game.player) ?? 0 : null}
+      advantage={material[game.player]}
+      active={game.turn === game.player && !outcome}
+    />
+  )
   return (
     <Screen
-      edges={["top", "bottom"]}
-      style={{ paddingHorizontal: 12, paddingTop: compact ? 0 : 4, gap: compact ? 3 : 8 }}
+      edges={["top", "bottom", "left", "right"]}
+      style={{
+        paddingHorizontal: 12,
+        paddingTop: compact ? 0 : 4,
+        paddingVertical: wide ? 8 : 0,
+        gap: 0,
+      }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-        <IconButton name="back" label="Leave the game" onPress={leave} plain />
-        <Text variant="bodyStrong" numberOfLines={1} style={{ flex: 1 }}>
-          {title}
-        </Text>
-        <ThemeMenu />
-      </View>
-      <View style={{ flex: 1, justifyContent: "center" }}>
-        <View
-          style={{
-            flex: 1,
-            maxHeight: width + 124,
-            flexDirection: flipped ? "column-reverse" : "column",
-            gap: compact ? 4 : 10,
-          }}
-        >
-          <PlayerRow
-            name="Stockfish"
-            engine
-            color={engineSide}
-            detail={
-              game.engineError ??
-              (!game.ready ? "Waking up…" : game.thinking ? "Thinking…" : game.strength)
-            }
-            readClock={game.control ? () => game.clockFor(engineSide) ?? 0 : null}
-            advantage={material[engineSide]}
-            active={game.turn === engineSide && !outcome}
-          />
+      <BoardLayout
+        gap={compact ? 4 : 8}
+        before={
+          <>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+              <IconButton name="back" label="Leave the game" onPress={leave} plain />
+              <Text variant="bodyStrong" numberOfLines={1} style={{ flex: 1 }}>
+                {title}
+              </Text>
+              <ThemeMenu />
+            </View>
+            {flipped ? you : opponent}
+          </>
+        }
+        board={
           <BoardSpace>
             {(size) => (
               <Board
@@ -225,90 +248,83 @@ export default function GameScreen() {
               />
             )}
           </BoardSpace>
-          <PlayerRow
-            name="You"
-            engine={false}
-            color={game.player}
-            detail={
-              frame
-                ? "Tap board to return"
-                : game.turn === game.player && game.ready && !outcome
-                  ? `${side}, your move`
-                  : side
-            }
-            readClock={game.control ? () => game.clockFor(game.player) ?? 0 : null}
-            advantage={material[game.player]}
-            active={game.turn === game.player && !outcome}
-          />
-        </View>
-      </View>
-      {(!short || !coachOn) && moveStrip}
-      {coachOn && (
-        <View
-          style={{
-            height: compact ? 66 : 88,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 12,
-            paddingHorizontal: 6,
-          }}
-        >
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Iris’s commentary"
-            onPress={() => setTimeline(true)}
+        }
+      >
+        {wide && <MoveTable moves={sans} current={viewing ?? moveCount} onPick={pickMove} />}
+        {flipped ? opponent : you}
+        {!wide && (!short || !coachOn) && moveStrip}
+        {coachOn && (
+          <View
+            style={{
+              height: compact ? 66 : 88,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 12,
+              paddingHorizontal: 6,
+            }}
           >
-            <Iris mood={coach.mood} size={48} />
-          </Pressable>
-          {showComment ? (
-            <IrisMessage
-              key={coach.id}
-              line={coach.pending ? "Thinking…" : (coach.line ?? "")}
-              tag={coach.tag}
-              done={!coach.pending && !coach.streaming}
-              onDismiss={dismiss}
-              onRead={() => setTimeline(true)}
-            />
-          ) : short ? (
-            moveStrip
-          ) : (
             <Pressable
-              style={{
-                flex: 1,
-                flexDirection: "row",
-                gap: 10,
-                alignItems: "center",
-                minHeight: 48,
-              }}
-              onPress={() => setTimeline(true)}
               accessibilityRole="button"
+              accessibilityLabel="Iris’s commentary"
+              onPress={() => setTimeline(true)}
             >
-              <View style={{ flex: 1 }}>
-                <Text variant="smallStrong">Coach Iris</Text>
-                <Text variant="small" soft>
-                  {coach.history.length ? "View commentary" : "Feedback as you play"}
-                </Text>
-              </View>
-              <Icon name="forward" color={colors.inkFaint} size={18} />
+              <Iris mood={coach.mood} size={48} />
             </Pressable>
-          )}
-        </View>
-      )}
-      <BottomBar
-        items={[
-          { icon: "menu", label: "Options", onPress: () => setMenu(true) },
-          outcome
-            ? { icon: "eye", label: "Result", primary: true, onPress: () => setResultOpen(true) }
-            : { icon: "undo", label: "Take back", disabled: !game.canTakeBack, onPress: takeBack },
-          {
-            icon: "back",
-            label: "Back",
-            disabled: viewing === 0 || moveCount === 0,
-            onPress: () => step(-1),
-          },
-          { icon: "forward", label: "Forward", disabled: !looking, onPress: () => step(1) },
-        ]}
-      />
+            {showComment ? (
+              <IrisMessage
+                key={coach.id}
+                line={coach.pending ? "Thinking…" : (coach.line ?? "")}
+                tag={coach.tag}
+                done={!coach.pending && !coach.streaming}
+                onDismiss={dismiss}
+                onRead={() => setTimeline(true)}
+              />
+            ) : short ? (
+              moveStrip
+            ) : (
+              <Pressable
+                style={{
+                  flex: 1,
+                  flexDirection: "row",
+                  gap: 10,
+                  alignItems: "center",
+                  minHeight: 48,
+                }}
+                onPress={() => setTimeline(true)}
+                accessibilityRole="button"
+              >
+                <View style={{ flex: 1 }}>
+                  <Text variant="smallStrong">Coach Iris</Text>
+                  <Text variant="small" soft>
+                    {coach.history.length ? "View commentary" : "Feedback as you play"}
+                  </Text>
+                </View>
+                <Icon name="forward" color={colors.inkFaint} size={18} />
+              </Pressable>
+            )}
+          </View>
+        )}
+        <BottomBar
+          items={[
+            { icon: "menu", label: "Options", onPress: () => setMenu(true) },
+            outcome
+              ? { icon: "eye", label: "Result", primary: true, onPress: () => setResultOpen(true) }
+              : {
+                  icon: "undo",
+                  label: "Take back",
+                  disabled: !game.canTakeBack,
+                  onPress: takeBack,
+                },
+            {
+              icon: "back",
+              label: "Back",
+              disabled: viewing === 0 || moveCount === 0,
+              onPress: () => step(-1),
+            },
+            { icon: "forward", label: "Forward", disabled: !looking, onPress: () => step(1) },
+          ]}
+        />
+      </BoardLayout>
       <Sheet open={menu} onClose={() => setMenu(false)}>
         <Text variant="heading">Options</Text>
         <Button

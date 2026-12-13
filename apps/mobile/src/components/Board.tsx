@@ -30,6 +30,7 @@ import { scheduleOnRN } from "react-native-worklets"
 import { settings$ } from "@/data/settings"
 import { colors, fonts } from "@/theme"
 import Board3D from "./Board3D"
+import { useBoardLayout } from "./BoardSpace"
 import { PIECE_SVGS } from "./pieces"
 import { Text } from "./ui"
 
@@ -92,11 +93,13 @@ function SceneBoard({
   theme,
   ...props
 }: BoardProps & { medieval: boolean; theme: keyof typeof BOARD_THEMES }) {
+  const { wide } = useBoardLayout()
   const [ready, setReady] = useState(false)
   const { size, pieces, orientation, selected, targets, lastMove, check, droppedId, arrow, mark } =
     props
+  const bounds = wide ? ({ width: "100%", height: "100%" } as const) : { width: size, height: size }
   return (
-    <View style={{ width: size, height: size, borderRadius: 12, overflow: "hidden" }}>
+    <View style={{ ...bounds, borderRadius: 12, overflow: "hidden" }}>
       <Board3D
         position={{
           pieces,
@@ -125,7 +128,7 @@ function SceneBoard({
         dom={{
           scrollEnabled: false,
           bounces: false,
-          style: { width: size, height: size, backgroundColor: colors.ground },
+          style: { ...bounds, backgroundColor: colors.ground },
         }}
       />
       {!ready && (
@@ -415,13 +418,13 @@ function Piece({
   dragX: SharedValue<number>
   dragY: SharedValue<number>
 }) {
-  const x = useSharedValue((index % 8) * cell)
-  const y = useSharedValue(Math.floor(index / 8) * cell)
+  const x = useSharedValue(index % 8)
+  const y = useSharedValue(Math.floor(index / 8))
   const at = useSharedValue(index)
 
   useEffect(() => {
-    const left = (index % 8) * cell
-    const top = Math.floor(index / 8) * cell
+    const left = index % 8
+    const top = Math.floor(index / 8)
     at.value = index
     if (instant) {
       x.value = left
@@ -430,7 +433,7 @@ function Piece({
       x.value = withTiming(left, { duration: 200 })
       y.value = withTiming(top, { duration: 200 })
     }
-  }, [index, cell, instant, at, x, y])
+  }, [index, instant, at, x, y])
 
   const style = useAnimatedStyle(() => {
     const dragging = dragFrom.value === at.value
@@ -442,7 +445,7 @@ function Piece({
             { translateY: dragY.value - cell * 0.9 },
             { scale: 1.25 },
           ]
-        : [{ translateX: x.value }, { translateY: y.value }],
+        : [{ translateX: x.value * cell }, { translateY: y.value * cell }],
     }
   })
 

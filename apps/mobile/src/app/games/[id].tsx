@@ -16,9 +16,10 @@ import { type ComponentRef, useEffect, useMemo, useRef, useState } from "react"
 import { Alert, Pressable, ScrollView, useWindowDimensions, View } from "react-native"
 import Svg, { Circle, Line, Polygon } from "react-native-svg"
 import { Board } from "@/components/Board"
-import { BoardSpace } from "@/components/BoardSpace"
+import { BoardLayout, BoardSpace, useBoardLayout } from "@/components/BoardSpace"
 import { BottomBar } from "@/components/BottomBar"
 import { IrisSays } from "@/components/Iris"
+import { MoveTable } from "@/components/MoveTable"
 import { Sheet } from "@/components/Sheet"
 import { Skeleton } from "@/components/Skeleton"
 import { ThemeMenu } from "@/components/ThemeMenu"
@@ -32,6 +33,7 @@ import { reviewPgn } from "@/engine/engine"
 import { colors, fonts } from "@/theme"
 
 export default function ReviewScreen() {
+  const { wide } = useBoardLayout()
   const { id } = useLocalSearchParams<{ id: string }>()
   const game = useGame(id)
   const loaded = useLibraryLoaded()
@@ -103,77 +105,102 @@ export default function ReviewScreen() {
 
   const other: Color = player === "w" ? "b" : "w"
 
-  // Moves along the top, the board in the middle, and the report and actions in drawers below.
   return (
-    <Screen edges={["top", "bottom"]} style={{ paddingHorizontal: 12, paddingTop: 4, gap: 6 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-        <IconButton name="back" label="Back" onPress={() => router.back()} plain />
-        <Text variant="small" soft numberOfLines={1} style={{ flex: 1 }}>
-          {gameTitle(game)}
-        </Text>
-        <ThemeMenu />
-      </View>
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "flex-end",
-          justifyContent: "space-between",
-          gap: 12,
-          paddingHorizontal: 4,
-        }}
+    <Screen
+      edges={["top", "bottom", "left", "right"]}
+      style={{
+        paddingHorizontal: 12,
+        paddingVertical: wide ? 8 : 0,
+        paddingTop: wide ? 8 : 4,
+        gap: 0,
+      }}
+    >
+      <BoardLayout
+        before={
+          <>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+              <IconButton name="back" label="Back" onPress={() => router.back()} plain />
+              <Text variant="small" soft numberOfLines={1} style={{ flex: 1 }}>
+                {gameTitle(game)}
+              </Text>
+              <ThemeMenu />
+            </View>
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "flex-end",
+                justifyContent: "space-between",
+                gap: 12,
+                paddingHorizontal: 4,
+              }}
+            >
+              <Text
+                style={{ fontFamily: fonts.heavy, fontSize: 30, lineHeight: 34, flexShrink: 1 }}
+              >
+                {resultText(game)}
+              </Text>
+              {review ? (
+                <View style={{ flexDirection: "row", gap: 16 }}>
+                  {(game.player ? [player, other] : (["w", "b"] as const)).map((side) => (
+                    <View key={side} style={{ alignItems: "flex-end" }}>
+                      <Text
+                        style={{ fontFamily: fonts.heavy, fontSize: 22, lineHeight: 26 }}
+                        color={side === player && game.player ? colors.brass : colors.ink}
+                      >
+                        {Math.round(review.accuracy[side])}%
+                      </Text>
+                      <Text variant="small" soft>
+                        {game.player
+                          ? side === player
+                            ? "you"
+                            : opponentOf(game)
+                          : side === "w"
+                            ? "White"
+                            : "Black"}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              ) : (
+                <Text variant="small" soft numberOfLines={1}>
+                  {game.opening ?? ""}
+                </Text>
+              )}
+            </View>
+            {!wide && <MoveStrip frames={frames} review={review} ply={ply} onPick={setPly} />}
+          </>
+        }
+        board={
+          <BoardSpace>
+            {(size) =>
+              frame ? (
+                <Board
+                  size={size}
+                  pieces={frame.pieces}
+                  orientation={player}
+                  lastMove={frame.move ? [frame.move.from, frame.move.to] : null}
+                  check={frame.check}
+                  arrow={arrow}
+                  mark={
+                    frame.move && reviewed
+                      ? { square: frame.move.to, rating: reviewed.rating }
+                      : null
+                  }
+                  onSquarePress={() => setPly(Math.min(last, ply + 1))}
+                />
+              ) : null
+            }
+          </BoardSpace>
+        }
       >
-        <Text style={{ fontFamily: fonts.heavy, fontSize: 30, lineHeight: 34, flexShrink: 1 }}>
-          {resultText(game)}
-        </Text>
-        {review ? (
-          <View style={{ flexDirection: "row", gap: 16 }}>
-            {(game.player ? [player, other] : (["w", "b"] as const)).map((side) => (
-              <View key={side} style={{ alignItems: "flex-end" }}>
-                <Text
-                  style={{ fontFamily: fonts.heavy, fontSize: 22, lineHeight: 26 }}
-                  color={side === player && game.player ? colors.brass : colors.ink}
-                >
-                  {Math.round(review.accuracy[side])}%
-                </Text>
-                <Text variant="small" soft>
-                  {game.player
-                    ? side === player
-                      ? "you"
-                      : opponentOf(game)
-                    : side === "w"
-                      ? "White"
-                      : "Black"}
-                </Text>
-              </View>
-            ))}
-          </View>
-        ) : (
-          <Text variant="small" soft numberOfLines={1}>
-            {game.opening ?? ""}
-          </Text>
+        {wide && (
+          <MoveTable
+            moves={frames.slice(1).map((frame) => frame.move?.san ?? "")}
+            current={ply}
+            review={review}
+            onPick={setPly}
+          />
         )}
-      </View>
-      <MoveStrip frames={frames} review={review} ply={ply} onPick={setPly} />
-
-      <View style={{ flex: 1, justifyContent: "center", gap: 10 }}>
-        <BoardSpace>
-          {(size) =>
-            frame ? (
-              <Board
-                size={size}
-                pieces={frame.pieces}
-                orientation={player}
-                lastMove={frame.move ? [frame.move.from, frame.move.to] : null}
-                check={frame.check}
-                arrow={arrow}
-                mark={
-                  frame.move && reviewed ? { square: frame.move.to, rating: reviewed.rating } : null
-                }
-                onSquarePress={() => setPly(Math.min(last, ply + 1))}
-              />
-            ) : null
-          }
-        </BoardSpace>
         <Text variant="smallStrong" soft style={{ textAlign: "center" }}>
           {ply === 0
             ? "Start"
@@ -181,29 +208,27 @@ export default function ReviewScreen() {
           {review ? ` · ${evalText(review.evals[ply] ?? 0)}` : ""}
         </Text>
         {iris ? <IrisSays {...iris} fixed size={44} /> : <ReviewPrompt id={id} pgn={game.pgn} />}
-      </View>
-
-      <BottomBar
-        items={[
-          { icon: "menu", label: "Options", onPress: () => setMenu(true) },
-          { icon: "chart", label: "Report", disabled: !review, onPress: () => setReport(true) },
-          {
-            icon: "down",
-            label: "Mistake",
-            primary: true,
-            disabled: nextMistake === undefined,
-            onPress: () => nextMistake !== undefined && setPly(nextMistake),
-          },
-          { icon: "back", label: "Back", disabled: ply === 0, onPress: () => setPly(ply - 1) },
-          {
-            icon: "forward",
-            label: "Forward",
-            disabled: ply === last,
-            onPress: () => setPly(ply + 1),
-          },
-        ]}
-      />
-
+        <BottomBar
+          items={[
+            { icon: "menu", label: "Options", onPress: () => setMenu(true) },
+            { icon: "chart", label: "Report", disabled: !review, onPress: () => setReport(true) },
+            {
+              icon: "down",
+              label: "Mistake",
+              primary: true,
+              disabled: nextMistake === undefined,
+              onPress: () => nextMistake !== undefined && setPly(nextMistake),
+            },
+            { icon: "back", label: "Back", disabled: ply === 0, onPress: () => setPly(ply - 1) },
+            {
+              icon: "forward",
+              label: "Forward",
+              disabled: ply === last,
+              onPress: () => setPly(ply + 1),
+            },
+          ]}
+        />
+      </BoardLayout>
       <Sheet open={menu} onClose={() => setMenu(false)}>
         <Text variant="heading">Options</Text>
         <Button
