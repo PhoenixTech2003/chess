@@ -9,7 +9,7 @@ import {
   useAutoNext,
   usePuzzle,
 } from "@chess/core"
-import { Board, CoachPanel } from "@chess/ui"
+import { CoachPanel } from "@chess/ui"
 import { Link } from "@tanstack/react-router"
 import { Button } from "@ui-sdk/react/button"
 import {
@@ -24,7 +24,8 @@ import type { Move } from "chess.js"
 import { AnimatePresence, motion } from "motion/react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { Puzzle, PuzzleDifficulty } from "../../../shared/api"
-import { Rail } from "../components/AppHeader"
+import { AppHeader } from "../components/AppHeader"
+import { DesktopBoard } from "../components/DesktopBoard"
 import { secondaryButton } from "../components/styles"
 import { library } from "../data/library"
 import { playEndSound, playMoveSound } from "../game/board-sounds"
@@ -190,8 +191,9 @@ export function PuzzleRunScreen({
       ArrowRight: "forward",
     }
     function onKey(event: KeyboardEvent) {
+      if (event.target instanceof Element && event.target.closest('[role="menu"]')) return
       const action = actions[event.key]
-      if (!action || event.target instanceof HTMLInputElement) return
+      if (!action || event.defaultPrevented || event.target instanceof HTMLInputElement) return
       // Anything but moving on means the person wants to keep looking.
       if (action !== "skip") keys.current.stay()
       // Esc is left alone for popups to close on.
@@ -203,6 +205,7 @@ export function PuzzleRunScreen({
     return () => window.removeEventListener("keydown", onKey)
   }, [])
   function onWheel(event: React.WheelEvent) {
+    if (settings.board3D) return
     const now = performance.now()
     if (Math.abs(event.deltaY) < 40 || now - lastScroll.current < 900) return
     lastScroll.current = now
@@ -231,19 +234,38 @@ export function PuzzleRunScreen({
     .join(", ")
   const solved = run.filter((result) => result === "solved").length
   const level = DIFFICULTIES.find((item) => item.value === difficulty)?.name
+  const board = (
+    <DesktopBoard
+      fitOnRotate
+      pieces={game.pieces}
+      orientation={game.solver}
+      label={`Puzzle. ${game.solver === "w" ? "White" : "Black"} to move.`}
+      lastMove={game.lastMove}
+      check={game.check}
+      selected={game.selected}
+      targets={game.targets}
+      showCoordinates={settings.showCoordinates}
+      showTargets={settings.showLegalMoves}
+      droppedId={game.droppedId}
+      arrow={game.arrow}
+      mark={game.wrongSquare ? { square: game.wrongSquare, rating: "mistake" } : null}
+      canDrag={(piece) => game.canPlay && piece.color === game.solver}
+      onSquarePress={game.pressSquare}
+      onPieceDrop={game.dropPiece}
+    />
+  )
 
   return (
-    <div className="flex h-screen overflow-hidden pl-22">
-      <Rail current="puzzles" />
-      {/* The board takes the biggest square that fits between the title and the move stepper. */}
-      <main className="min-w-0 flex-1 px-8 py-6 [container-type:size]">
+    <div className="flex h-screen overflow-hidden pt-(--header)">
+      <AppHeader current="puzzles" />
+      <main className="min-w-0 flex-1 px-[clamp(12px,1.8vw,36px)] py-3">
         <section
           aria-label="Board"
           onWheel={onWheel}
           onPointerDown={stay}
-          className="mx-auto flex h-full w-(--board) flex-col justify-center gap-3.5 [--board:min(100cqh_-_150px,100cqw,900px)]"
+          className="flex h-full flex-col gap-2"
         >
-          <div className="flex w-full items-center gap-3">
+          <div className="flex shrink-0 items-center gap-2">
             <Link
               to="/puzzles"
               aria-label="Choose other puzzles"
@@ -263,14 +285,19 @@ export function PuzzleRunScreen({
                 <path d="m15 18-6-6 6-6" />
               </svg>
             </Link>
-            <h1 className="m-0 text-2xl font-[750] [font-stretch:112%]">{kindName(kind)}</h1>
+            <h1
+              className="m-0 truncate text-[clamp(18px,1.65vw,24px)] font-[750]"
+              title={kindName(kind)}
+            >
+              {kindName(kind)}
+            </h1>
             {kind !== "mine" && <span className="text-[15px] text-ink-faint">{level}</span>}
             {revisiting && (
-              <span className="rounded-full bg-line-strong px-2.5 py-0.5 text-[13px] font-semibold text-ink-soft">
-                Seen before, for practice
+              <span className="shrink-0 rounded-full bg-line-strong px-2.5 py-0.5 text-[13px] font-semibold text-ink-soft">
+                Practice
               </span>
             )}
-            <div className="ml-auto flex gap-1">
+            <div className="ml-auto flex shrink-0 gap-1">
               <Button
                 aria-label="Previous puzzle"
                 disabled={seen.at <= 0}
@@ -288,45 +315,32 @@ export function PuzzleRunScreen({
               </Button>
             </div>
           </div>
-          <div className="rounded-[22px] bg-sunk p-3.5 shadow-[0_30px_60px_-30px_rgb(5_8_14/0.9)]">
-            <div className="relative aspect-square w-full overflow-hidden rounded-md">
-              <AnimatePresence initial={false} mode="popLayout">
-                <motion.div
-                  key={puzzle?.id ?? "waiting"}
-                  initial={{ y: "100%", opacity: 0.3 }}
-                  animate={{ y: 0, opacity: 1 }}
-                  exit={{ y: "-100%", opacity: 0 }}
-                  transition={{ type: "spring", stiffness: 240, damping: 32 }}
-                  className="absolute inset-0"
-                >
-                  <Board
-                    pieces={game.pieces}
-                    orientation={game.solver}
-                    label={`Puzzle. ${game.solver === "w" ? "White" : "Black"} to move.`}
-                    lastMove={game.lastMove}
-                    check={game.check}
-                    selected={game.selected}
-                    targets={game.targets}
-                    showCoordinates={settings.showCoordinates}
-                    showTargets={settings.showLegalMoves}
-                    droppedId={game.droppedId}
-                    arrow={game.arrow}
-                    mark={game.wrongSquare ? { square: game.wrongSquare, rating: "mistake" } : null}
-                    canDrag={(piece) => game.canPlay && piece.color === game.solver}
-                    onSquarePress={game.pressSquare}
-                    onPieceDrop={game.dropPiece}
-                  />
-                </motion.div>
-              </AnimatePresence>
-            </div>
+          <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-1 place-items-center [container-type:size] [&>.board-3d]:h-full [&>.board-3d]:aspect-auto">
+            {settings.board3D ? (
+              board
+            ) : (
+              <div className="relative size-[min(100cqw,100cqh)] overflow-hidden rounded-lg shadow-xl">
+                <AnimatePresence initial={false} mode="popLayout">
+                  <motion.div
+                    key={puzzle?.id ?? "waiting"}
+                    initial={{ y: "100%", opacity: 0.3 }}
+                    animate={{ y: 0, opacity: 1 }}
+                    exit={{ y: "-100%", opacity: 0 }}
+                    transition={{ type: "spring", stiffness: 240, damping: 32 }}
+                    className="absolute inset-0"
+                  >
+                    {board}
+                  </motion.div>
+                </AnimatePresence>
+              </div>
+            )}
           </div>
-          <MoveStepper game={game} />
         </section>
       </main>
 
       <aside
         aria-label="Puzzle"
-        className="flex w-[440px] shrink-0 flex-col gap-4 overflow-hidden bg-panel px-7 pt-7 pb-6"
+        className="flex w-[clamp(360px,34vw,440px)] shrink-0 flex-col gap-4 overflow-y-auto bg-panel p-[clamp(14px,2vw,28px)] [@media(max-height:720px)]:gap-2 [@media(max-height:720px)]:py-3"
       >
         <CoachPanel
           mood={iris.mood}
@@ -382,6 +396,7 @@ export function PuzzleRunScreen({
               </Button>
             </div>
           )}
+          <MoveStepper game={game} stay={stay} />
           {autoNext.pending && (
             <div role="status" className="flex items-center gap-3">
               <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-line-strong">
@@ -424,8 +439,8 @@ export function PuzzleRunScreen({
             ))}
           </div>
           <p className="m-0 text-[13px] text-ink-dim">
-            Scroll or press ↓ and ↑ to move between puzzles, ← and → to step through the moves.
-            Solved puzzles move on by themselves.
+            {settings.board3D ? "Press" : "Scroll or press"} ↓ and ↑ to move between puzzles, ← and
+            → to step through the moves. Solved puzzles move on by themselves.
           </p>
         </section>
       </aside>
@@ -534,14 +549,22 @@ function ChevronIcon({ direction }: { direction: "up" | "down" | "left" | "right
 }
 
 /** Steps back and forth through the moves played so far, for long puzzles. */
-function MoveStepper({ game }: { game: ReturnType<typeof usePuzzle> }) {
+function MoveStepper({ game, stay }: { game: ReturnType<typeof usePuzzle>; stay: () => void }) {
   const { at, total, looking } = game.moves
-  if (!total) return <div className="h-11" />
+  if (!total) return null
   const step =
     "flex size-11 items-center justify-center rounded-lg text-ink-muted hover:bg-hover hover:text-ink disabled:opacity-30"
   return (
-    <div className="flex items-center gap-2">
-      <Button aria-label="Move back" className={step} disabled={at === 0} onClick={game.back}>
+    <div className="flex flex-wrap items-center justify-center gap-1 border-t border-line pt-2">
+      <Button
+        aria-label="Move back"
+        className={step}
+        disabled={at === 0}
+        onClick={() => {
+          stay()
+          game.back()
+        }}
+      >
         <ChevronIcon direction="left" />
       </Button>
       <span

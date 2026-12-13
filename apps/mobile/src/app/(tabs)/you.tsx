@@ -1,13 +1,13 @@
 import { AUTO_NEXT_CHOICES, AUTO_NEXT_SECONDS } from "@chess/core"
-import { BOARD_THEME_NAMES, BOARD_THEMES, type BoardTheme } from "@chess/game"
 import { errorText } from "@chess/sync"
 import { useValue } from "@legendapp/state/react"
 import { router } from "expo-router"
 import { useState } from "react"
-import { Alert, Pressable, Switch, TextInput, View } from "react-native"
+import { Alert, Switch, TextInput, View } from "react-native"
 import { Iris } from "@/components/Iris"
 import { Skeleton } from "@/components/Skeleton"
 import { TabScreen } from "@/components/TabScreen"
+import { ThemeMenu } from "@/components/ThemeMenu"
 import { Button, Card, Chip, SyncBadge, Text } from "@/components/ui"
 import { deepseekKeySaved$, setDeepseekKey } from "@/data/coach"
 import { resultFor } from "@/data/games"
@@ -51,19 +51,15 @@ export default function You() {
   }
 
   return (
-    <TabScreen title="You">
+    <TabScreen title="Profile" actions={<ThemeMenu />}>
       <Profile />
 
       <Card>
         <Text variant="heading">Account and sync</Text>
-        <Text soft>
-          Your games, reviews and puzzle history are always saved on this phone. Signed in, they
-          also sync with the desktop app.
-        </Text>
+        <Text soft>Games, reviews and puzzles are saved here. Sign in to sync with desktop.</Text>
         {!auth ? (
           <Text variant="small" soft>
-            Sync isn’t set up in this build. Set EXPO_PUBLIC_CONVEX_URL to your Convex deployment to
-            turn it on.
+            Sync is unavailable in this version.
           </Text>
         ) : state.status === "signedIn" && state.user ? (
           <>
@@ -107,11 +103,6 @@ export default function You() {
           onChange={(value) => settings$.coach.set(value)}
         />
         <DeepseekKey />
-      </Card>
-
-      <Card>
-        <Text variant="heading">Board</Text>
-        <BoardThemes />
       </Card>
 
       <Card>
@@ -203,50 +194,6 @@ function Toggle({
   )
 }
 
-/** The board themes as small boards to tap, the same four as on desktop. */
-function BoardThemes() {
-  const chosen = useValue(settings$.boardTheme) ?? "steel"
-  return (
-    <View style={{ flexDirection: "row", gap: 10 }}>
-      {(Object.keys(BOARD_THEMES) as BoardTheme[]).map((theme) => {
-        const c = BOARD_THEMES[theme]
-        const on = theme === chosen
-        return (
-          <Pressable
-            key={theme}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: on }}
-            accessibilityLabel={`${BOARD_THEME_NAMES[theme]} board`}
-            onPress={() => settings$.boardTheme.set(theme)}
-            style={{ flex: 1, alignItems: "center", gap: 6 }}
-          >
-            <View
-              style={{
-                width: "100%",
-                aspectRatio: 1,
-                flexDirection: "row",
-                flexWrap: "wrap",
-                borderRadius: 10,
-                overflow: "hidden",
-                borderWidth: 2,
-                borderColor: on ? colors.brass : "transparent",
-              }}
-            >
-              {[c.light, c.dark, c.dark, c.light].map((color, i) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: four fixed squares
-                <View key={i} style={{ width: "50%", height: "50%", backgroundColor: color }} />
-              ))}
-            </View>
-            <Text variant="small" color={on ? colors.brass : colors.inkSoft}>
-              {BOARD_THEME_NAMES[theme]}
-            </Text>
-          </Pressable>
-        )
-      })}
-    </View>
-  )
-}
-
 /** The DeepSeek key: typed once, kept in the phone's keychain, never shown again. */
 function DeepseekKey() {
   const saved = useValue(deepseekKeySaved$)
@@ -310,7 +257,7 @@ function Profile() {
   const games = loaded ?? []
   const streaks = useStreaks()
   const user = state.status === "signedIn" ? state.user : null
-  const name = user?.name ?? user?.email ?? "You"
+  const name = user?.name ?? user?.email ?? "Local player"
   const initial = name.trim().charAt(0).toUpperCase()
   const decided = games.filter((game) => game.player !== null)
   const won = decided.filter((game) => resultFor(game) === "won").length
@@ -345,11 +292,23 @@ function Profile() {
           </Text>
         </View>
       </View>
-      <View style={{ flexDirection: "row", gap: 10 }}>
+      <View
+        style={{
+          flexDirection: "row",
+          backgroundColor: colors.panel,
+          paddingVertical: 16,
+          borderRadius: 16,
+        }}
+      >
         {stats.map((stat) => (
           <View
             key={stat.label}
-            style={{ flex: 1, backgroundColor: colors.panel, borderRadius: 16, padding: 14 }}
+            style={{
+              flex: 1,
+              alignItems: "center",
+              borderColor: colors.lineStrong,
+              borderLeftWidth: stat === stats[0] ? 0 : 1,
+            }}
           >
             {loaded ? (
               <Text style={{ fontFamily: fonts.heavy, fontSize: 26, lineHeight: 30 }}>
@@ -365,6 +324,46 @@ function Profile() {
             </Text>
           </View>
         ))}
+      </View>
+      <View style={{ gap: 10 }}>
+        <Text variant="heading">Last 7 days</Text>
+        {(["games", "puzzles"] as const).map((key) => {
+          const streak = streaks[key]
+          return (
+            <View key={key} style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+              <View style={{ flex: 1 }}>
+                <Text variant="smallStrong">{key === "games" ? "Games" : "Puzzles"}</Text>
+                <Text variant="label" soft>
+                  {streak.current
+                    ? `${streak.current} ${streak.current === 1 ? "day" : "days"} in a row`
+                    : "No streak"}
+                </Text>
+              </View>
+              {streak.week.map((day, i) => (
+                <View
+                  key={String(i - 6)}
+                  accessible
+                  accessibilityLabel={day.label + (day.done ? ", complete" : ", no activity")}
+                  style={{ width: 22, alignItems: "center", gap: 3 }}
+                >
+                  <Text variant="label" color={day.today ? colors.brassHi : colors.inkFaint}>
+                    {day.label}
+                  </Text>
+                  <View
+                    style={{
+                      width: 18,
+                      height: 18,
+                      borderRadius: 5,
+                      borderWidth: 1,
+                      backgroundColor: day.done ? colors.brass : colors.panel,
+                      borderColor: day.done || day.today ? colors.brass : colors.lineStrong,
+                    }}
+                  />
+                </View>
+              ))}
+            </View>
+          )
+        })}
       </View>
     </View>
   )

@@ -1,6 +1,6 @@
 import type { GameSetup, Side } from "@chess/core"
 import { DIFFICULTIES, PUZZLE_KINDS, type PuzzleKind } from "@chess/core"
-import { clampElo, TIME_CONTROLS } from "@chess/game"
+import { clampElo, openingPosition, TIME_CONTROLS } from "@chess/game"
 import {
   createHashHistory,
   createRootRoute,
@@ -29,6 +29,11 @@ function validateGameSearch(search: Record<string, unknown>): GameSetup {
   const side = SIDES.find((value) => value === search.side) ?? "white"
   const time = TIME_CONTROLS.find((value) => value === search.time) ?? "10+0"
   return {
+    opening:
+      typeof search.opening === "string" &&
+      openingPosition(search.opening)?.chess.isGameOver() === false
+        ? search.opening
+        : "",
     elo: clampElo(Number(search.elo) || 1900),
     side,
     time,
@@ -61,7 +66,18 @@ const rootRoute = createRootRoute({
   ),
 })
 
-const homeRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", component: HomeScreen })
+const homeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/",
+  validateSearch: (search: Record<string, unknown>): { practice?: string } =>
+    typeof search.practice === "string" && openingPosition(search.practice)
+      ? { practice: search.practice }
+      : {},
+  component: function HomeRoute() {
+    const { practice } = homeRoute.useSearch()
+    return <HomeScreen key={practice} practice={practice} />
+  },
+})
 
 const gameRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -70,7 +86,10 @@ const gameRoute = createRoute({
   component: function GameRoute() {
     const setup = gameRoute.useSearch()
     return (
-      <GameScreen key={`${setup.game}-${setup.elo}-${setup.side}-${setup.time}`} setup={setup} />
+      <GameScreen
+        key={`${setup.game}-${setup.elo}-${setup.side}-${setup.time}-${setup.opening}`}
+        setup={setup}
+      />
     )
   },
 })

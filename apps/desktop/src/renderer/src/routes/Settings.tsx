@@ -2,12 +2,10 @@ import { AUTO_NEXT_CHOICES } from "@chess/core"
 import { Button } from "@ui-sdk/react/button"
 import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field"
 import { Input } from "@ui-sdk/react/input"
-import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch"
 import { useEffect, useState } from "react"
 import type {
-  BoardTheme,
   CoachModel,
   DeepseekKeyStatus,
   EngineStatus,
@@ -15,16 +13,9 @@ import type {
   Settings,
 } from "../../../shared/api"
 import { AccountSection } from "../components/Account"
-import { Rail } from "../components/AppHeader"
+import { AppHeader, ThemeMenu } from "../components/AppHeader"
 import { secondaryButton } from "../components/styles"
 import { useSettings } from "../settings"
-
-const THEMES: { value: BoardTheme; name: string; light: string; dark: string }[] = [
-  { value: "steel", name: "Steel", light: "#c9d0db", dark: "#6b7b98" },
-  { value: "walnut", name: "Walnut", light: "#e6cfa6", dark: "#9a6b45" },
-  { value: "moss", name: "Moss", light: "#d8ddc4", dark: "#6f8560" },
-  { value: "graphite", name: "Graphite", light: "#c3c6cb", dark: "#575c66" },
-]
 
 type Toggleable =
   | "showCoordinates"
@@ -52,7 +43,7 @@ const TOGGLES: { key: Toggleable; name: string; hint: string }[] = [
   {
     key: "boardSounds",
     name: "Sounds",
-    hint: "A knock for each move, harder for captures, a chime for promotions and the end.",
+    hint: "Hear pieces land on the board, with soft tones for check, promotion and game results.",
   },
   {
     key: "confirmResign",
@@ -90,8 +81,8 @@ export function SettingsScreen() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col pl-22">
-      <Rail current="settings" />
+    <div className="flex min-h-screen flex-col pt-(--header)">
+      <AppHeader current="settings" />
 
       <main className="mx-auto flex w-full max-w-[820px] flex-col gap-12 px-10 pt-9 pb-16">
         <h1 className="m-0 text-[32px] font-[750] [font-stretch:112%]">Settings</h1>
@@ -180,49 +171,12 @@ export function SettingsScreen() {
         </section>
 
         <section aria-labelledby="board-title" className="flex flex-col gap-5">
-          <h2 id="board-title" className="m-0 text-xl font-bold">
-            Board
-          </h2>
-
-          <Field className={fieldClass}>
-            <FieldLabel className={labelClass}>Colours</FieldLabel>
-            <RadioGroup
-              value={settings.boardTheme}
-              onValueChange={(value) => value && update({ boardTheme: value as BoardTheme })}
-              className="grid grid-cols-2 gap-3 sm:grid-cols-4"
-            >
-              {THEMES.map((theme) => (
-                <label
-                  key={theme.value}
-                  className="flex cursor-pointer flex-col gap-2.5 rounded-xl border-2 border-line bg-well p-2.5 text-[15px] font-semibold has-data-checked:border-brass has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-brass"
-                >
-                  <span
-                    aria-hidden="true"
-                    className="grid aspect-[2/1] w-full grid-cols-4 overflow-hidden rounded-md"
-                  >
-                    {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
-                      <span
-                        key={i}
-                        style={{
-                          background: (i + Math.floor(i / 4)) % 2 ? theme.dark : theme.light,
-                        }}
-                      />
-                    ))}
-                  </span>
-                  <span className="flex items-center gap-2">
-                    <Radio
-                      value={theme.value}
-                      className="flex size-[18px] items-center justify-center rounded-full border-2 border-ink-faint data-checked:border-brass focus-visible:outline-none"
-                    >
-                      <RadioIndicator className="size-2 rounded-full bg-brass" />
-                    </Radio>
-                    {theme.name}
-                  </span>
-                </label>
-              ))}
-            </RadioGroup>
-          </Field>
-
+          <div className="flex items-center justify-between">
+            <h2 id="board-title" className="m-0 text-xl font-bold">
+              Board
+            </h2>
+            <ThemeMenu />
+          </div>
           <div className="flex flex-col overflow-hidden rounded-xl border border-line">
             {TOGGLES.map((toggle) => (
               <label

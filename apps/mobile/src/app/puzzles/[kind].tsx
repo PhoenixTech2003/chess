@@ -7,7 +7,6 @@ import {
   type PuzzleKind,
   puzzleIris,
   puzzleSource,
-  THEME_WORDS,
   themeInfo,
   useAutoNext,
   usePuzzle,
@@ -27,12 +26,14 @@ import Animated, {
 } from "react-native-reanimated"
 import { scheduleOnRN } from "react-native-worklets"
 import { Board } from "@/components/Board"
+import { BoardSpace } from "@/components/BoardSpace"
 import { BottomBar } from "@/components/BottomBar"
 import { IrisSays } from "@/components/Iris"
 import { Sheet } from "@/components/Sheet"
 import { Skeleton } from "@/components/Skeleton"
+import { ThemeMenu } from "@/components/ThemeMenu"
 import { Button, IconButton, Screen, Text } from "@/components/ui"
-import { useBoardSize } from "@/components/useBoardSize"
+import { useBoardSounds } from "@/components/useBoardSounds"
 import { library } from "@/data/library"
 import { settings$ } from "@/data/settings"
 import { colors } from "@/theme"
@@ -51,7 +52,8 @@ export default function PuzzleRun() {
   const haptics = useValue(settings$.haptics)
   const showTargets = useValue(settings$.showTargets)
   const autoNextSeconds = useValue(settings$.puzzleAutoNext) ?? AUTO_NEXT_SECONDS
-  const size = useBoardSize(340)
+
+  const in3D = useValue(settings$.boardStyle) !== "flat"
 
   const [nextPuzzle] = useState(() =>
     puzzleSource(kind, difficulty, { library, userAgent: "Chess phone app" }),
@@ -107,14 +109,19 @@ export default function PuzzleRun() {
 
   // Solving moves on by itself; the slide is set up further down, after the board's gestures.
   const slideRef = useRef<(to: "next" | "previous") => void>(() => {})
+  const { playMove, playEnd } = useBoardSounds()
   const game = usePuzzle(puzzle, {
-    onMove: () => haptics && void Haptics.selectionAsync(),
+    onMove: (move) => {
+      playMove(move)
+      if (haptics) void Haptics.selectionAsync()
+    },
     onWrong: () =>
       haptics && void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error),
     onDone: (clean) => {
       if (!puzzle || revisiting) return
       library.recordAttempt(puzzle, clean)
       if (clean) {
+        playEnd("win")
         setSolved((value) => value + 1)
         if (haptics) void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
         // A solved puzzle slides away by itself after a few seconds to look at it, unless the
@@ -126,7 +133,7 @@ export default function PuzzleRun() {
 
   // Like a feed: the puzzle follows a vertical swipe, then slides away for the next or previous
   // one, or settles back. Buttons and solving slide the same way.
-  const { height: screenHeight } = useWindowDimensions()
+  const { height: screenHeight, width: screenWidth } = useWindowDimensions()
   const offset = useSharedValue(0)
   const dragging = useSharedValue(-1)
   // Whether this touch picked up a piece: the board lets go of `dragging` before the swipe ends,
@@ -171,6 +178,7 @@ export default function PuzzleRun() {
   }, [seed, error, offset, screenHeight])
 
   const swipe = usePanGesture({
+    enabled: !in3D,
     activeOffsetY: [-12, 12],
     failOffsetX: [-24, 24],
     onBegin: () => {
@@ -208,11 +216,6 @@ export default function PuzzleRun() {
           game.explanation,
         )
       : { mood: "thinking" as const, tag: null, line: "Finding you a good one…" }
-  const themes = (puzzle?.themes ?? [])
-    .map((theme) => THEME_WORDS[theme])
-    .filter(Boolean)
-    .slice(0, 3)
-    .join(", ")
   const done = game.status === "solved" || game.status === "finished"
 
   return (
@@ -221,12 +224,13 @@ export default function PuzzleRun() {
         <IconButton name="back" label="Choose other puzzles" onPress={() => router.back()} plain />
         <View style={{ flex: 1 }}>
           <Text variant="heading" numberOfLines={1}>
-            {kindName(kind)}
+            {kind === "mix" ? "Mixed" : kindName(kind)}
           </Text>
-          <Text variant="small" soft>
-            {revisiting ? "Seen before, for practice" : `${solved} solved this run`}
+          <Text variant="small" soft numberOfLines={1}>
+            {revisiting ? "Practice" : `${solved} solved`}
           </Text>
         </View>
+        <ThemeMenu compact />
         <IconButton
           name="up"
           label="Previous puzzle"
@@ -238,58 +242,90 @@ export default function PuzzleRun() {
       </View>
 
       <GestureDetector gesture={swipe}>
-        <View style={{ flex: 1, overflow: "hidden", marginHorizontal: -12 }}>
+        <View
+          style={{ flex: 1, overflow: "hidden", marginHorizontal: -12, justifyContent: "center" }}
+        >
           <Animated.View
-            style={[{ flex: 1, justifyContent: "center", gap: 12, paddingHorizontal: 12 }, moving]}
+            style={[
+              {
+                flex: 1,
+                maxHeight: screenWidth + 226,
+                justifyContent: "center",
+                gap: screenHeight < 700 ? 6 : 14,
+                paddingVertical: 10,
+                paddingHorizontal: 12,
+              },
+              moving,
+            ]}
           >
-            {/* Her bubble and the line under it keep one size, so the board never shifts. */}
-            <View style={{ gap: 8 }}>
-              <IrisSays {...iris} size={44} fixed />
+            <View style={{ height: 24, justifyContent: "center", paddingHorizontal: 4 }}>
               {autoNext.pending ? (
                 <Countdown ms={autoNext.ms} onStay={stay} />
               ) : puzzle ? (
-                <Text variant="small" soft numberOfLines={1} style={{ textAlign: "center" }}>
-                  {game.moves.looking
-                    ? `Move ${game.moves.at} of ${game.moves.total}. Tap the board to return.`
-                    : `${game.solver === "w" ? "White" : "Black"} to move · Rated ${puzzle.rating}${themes ? ` · ${themes}` : ""}`}
-                </Text>
-              ) : error ? (
-                <Text variant="small"> </Text>
-              ) : (
-                <View style={{ alignItems: "center" }}>
-                  <Skeleton width="70%" height={14} />
-                </View>
+                game.moves.looking ? (
+                  <Text variant="small" numberOfLines={1}>
+                    Move {game.moves.at} of {game.moves.total}. Tap board to return.
+                  </Text>
+                ) : (
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 9 }}>
+                    <View
+                      style={{
+                        width: 15,
+                        height: 15,
+                        borderRadius: 8,
+                        backgroundColor: game.solver === "w" ? colors.ink : colors.sunk,
+                        borderColor: colors.inkFaint,
+                        borderWidth: 1,
+                      }}
+                    />
+                    <Text variant="bodyStrong" style={{ flex: 1 }}>
+                      {done ? "Complete" : game.solver === "w" ? "White to move" : "Black to move"}
+                    </Text>
+                    <Text variant="small" soft>
+                      Rated {puzzle.rating}
+                    </Text>
+                  </View>
+                )
+              ) : error ? null : (
+                <Skeleton width="70%" height={14} />
               )}
             </View>
             {/* Touching the board means looking: the solved puzzle stays. */}
-            <View
-              onTouchStart={stay}
-              style={{ height: size, alignItems: "center", marginHorizontal: -12 }}
-            >
-              {!puzzle && !error ? (
-                <View accessible accessibilityLabel="Finding a puzzle">
-                  <Skeleton width={size} height={size} radius={0} />
-                </View>
-              ) : (
-                <Board
-                  key={puzzle?.id ?? "waiting"}
-                  size={size}
-                  pieces={game.pieces}
-                  orientation={game.solver}
-                  selected={game.selected}
-                  targets={showTargets ? game.targets : []}
-                  lastMove={game.lastMove}
-                  check={game.check}
-                  droppedId={game.droppedId}
-                  arrow={game.arrow}
-                  canDrag={(piece) => game.canPlay && piece.color === game.solver}
-                  onSquarePress={game.pressSquare}
-                  onPieceDrop={game.dropPiece}
-                  alongside={swipe}
-                  dragging={dragging}
-                />
-              )}
+            <View onTouchStart={stay} style={{ flex: 1 }}>
+              <BoardSpace>
+                {(size) =>
+                  error ? (
+                    <View style={{ gap: 12, alignItems: "center" }}>
+                      <Text variant="heading">Couldn’t load this puzzle</Text>
+                      <Button title="Try again" onPress={() => void advance()} />
+                    </View>
+                  ) : !puzzle ? (
+                    <View accessible accessibilityLabel="Finding a puzzle">
+                      <Skeleton width={size} height={size} radius={0} />
+                    </View>
+                  ) : (
+                    <Board
+                      key={in3D ? "3d" : (puzzle?.id ?? "waiting")}
+                      size={size}
+                      pieces={game.pieces}
+                      orientation={game.solver}
+                      selected={game.selected}
+                      targets={showTargets ? game.targets : []}
+                      lastMove={game.lastMove}
+                      check={game.check}
+                      droppedId={game.droppedId}
+                      arrow={game.arrow}
+                      canDrag={(piece) => game.canPlay && piece.color === game.solver}
+                      onSquarePress={game.pressSquare}
+                      onPieceDrop={game.dropPiece}
+                      alongside={swipe}
+                      dragging={dragging}
+                    />
+                  )
+                }
+              </BoardSpace>
             </View>
+            <IrisSays {...iris} size={44} fixed />
           </Animated.View>
         </View>
       </GestureDetector>

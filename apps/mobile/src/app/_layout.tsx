@@ -6,6 +6,7 @@ import {
   Archivo_800ExtraBold,
 } from "@expo-google-fonts/archivo"
 import { NotoSansSymbols2_400Regular } from "@expo-google-fonts/noto-sans-symbols-2"
+import { useValue } from "@legendapp/state/react"
 import { useFonts } from "expo-font"
 import { DarkTheme, type ErrorBoundaryProps, Stack, ThemeProvider } from "expo-router"
 import * as SplashScreen from "expo-splash-screen"
@@ -18,6 +19,7 @@ import { UpdateBanner } from "@/components/UpdateBanner"
 import { Button, Text } from "@/components/ui"
 import { useAuth } from "@/data/hooks"
 import { auth } from "@/data/library"
+import { settingsSync } from "@/data/settings"
 import { EngineHost } from "@/engine/host"
 import { colors } from "@/theme"
 
@@ -46,7 +48,8 @@ export default function RootLayout() {
     NotoSansSymbols2_400Regular,
   })
   const { status } = useAuth()
-  const ready = (fontsLoaded || !!fontError) && status !== "loading"
+  const ready =
+    useValue(settingsSync.isPersistLoaded) && (fontsLoaded || !!fontError) && status !== "loading"
 
   useEffect(() => {
     if (ready) SplashScreen.hideAsync().catch(() => {})
@@ -61,14 +64,6 @@ export default function RootLayout() {
           screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.ground } }}
         >
           <Stack.Screen name="(tabs)" />
-          <Stack.Screen
-            name="new-game"
-            options={{
-              presentation: "formSheet",
-              sheetAllowedDetents: [0.85],
-              sheetGrabberVisible: true,
-            }}
-          />
           <Stack.Screen name="game" options={{ gestureEnabled: false }} />
           <Stack.Screen name="games/[id]" />
           <Stack.Screen name="puzzles/[kind]" />

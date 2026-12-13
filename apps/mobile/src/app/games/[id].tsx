@@ -16,12 +16,14 @@ import { type ComponentRef, useEffect, useMemo, useRef, useState } from "react"
 import { Alert, Pressable, ScrollView, useWindowDimensions, View } from "react-native"
 import Svg, { Circle, Line, Polygon } from "react-native-svg"
 import { Board } from "@/components/Board"
+import { BoardSpace } from "@/components/BoardSpace"
 import { BottomBar } from "@/components/BottomBar"
 import { IrisSays } from "@/components/Iris"
 import { Sheet } from "@/components/Sheet"
 import { Skeleton } from "@/components/Skeleton"
-import { Button, Card, IconButton, Screen, Text } from "@/components/ui"
-import { useBoardSize } from "@/components/useBoardSize"
+import { ThemeMenu } from "@/components/ThemeMenu"
+import { Button, IconButton, Screen, Text } from "@/components/ui"
+import { useBoardSounds } from "@/components/useBoardSounds"
 import { useReviewIris } from "@/components/useReviewIris"
 import { gameTitle, opponentOf, resultText } from "@/data/games"
 import { useGame, useLibraryLoaded, useReview } from "@/data/hooks"
@@ -37,11 +39,16 @@ export default function ReviewScreen() {
   const pgn = game?.pgn
   const frames = useMemo(() => (pgn ? framesOf(pgn) : []), [pgn])
   const [ply, setPly] = useState(0)
-  // An unreviewed game shows the review card under the board, so the board gives it room.
-  const size = useBoardSize(review ? 400 : 520)
   const [menu, setMenu] = useState(false)
   const [report, setReport] = useState(false)
   const last = frames.length - 1
+  const { playMove } = useBoardSounds()
+  const previousPly = useRef(ply)
+  useEffect(() => {
+    const move = frames[ply]?.move
+    if (move && ply > previousPly.current) playMove(move)
+    previousPly.current = ply
+  }, [ply, frames, playMove])
   const iris = useReviewIris(review, frames, ply, game?.player ?? "w", "Tap Next mistake")
 
   if (!game && !loaded) {
@@ -51,7 +58,7 @@ export default function ReviewScreen() {
         <View accessible accessibilityLabel="Loading the game" style={{ gap: 10, flex: 1 }}>
           <Skeleton width="60%" height={30} />
           <View style={{ marginHorizontal: -12 }}>
-            <Skeleton height={size} radius={0} />
+            <Skeleton height={220} radius={0} />
           </View>
           <View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
             <Skeleton width={44} height={44} radius={22} />
@@ -104,6 +111,7 @@ export default function ReviewScreen() {
         <Text variant="small" soft numberOfLines={1} style={{ flex: 1 }}>
           {gameTitle(game)}
         </Text>
+        <ThemeMenu />
       </View>
       <View
         style={{
@@ -148,29 +156,31 @@ export default function ReviewScreen() {
       <MoveStrip frames={frames} review={review} ply={ply} onPick={setPly} />
 
       <View style={{ flex: 1, justifyContent: "center", gap: 10 }}>
-        <View style={{ alignItems: "center", marginHorizontal: -12 }}>
-          {frame ? (
-            <Board
-              size={size}
-              pieces={frame.pieces}
-              orientation={player}
-              lastMove={frame.move ? [frame.move.from, frame.move.to] : null}
-              check={frame.check}
-              arrow={arrow}
-              mark={
-                frame.move && reviewed ? { square: frame.move.to, rating: reviewed.rating } : null
-              }
-              onSquarePress={() => setPly(Math.min(last, ply + 1))}
-            />
-          ) : null}
-        </View>
+        <BoardSpace>
+          {(size) =>
+            frame ? (
+              <Board
+                size={size}
+                pieces={frame.pieces}
+                orientation={player}
+                lastMove={frame.move ? [frame.move.from, frame.move.to] : null}
+                check={frame.check}
+                arrow={arrow}
+                mark={
+                  frame.move && reviewed ? { square: frame.move.to, rating: reviewed.rating } : null
+                }
+                onSquarePress={() => setPly(Math.min(last, ply + 1))}
+              />
+            ) : null
+          }
+        </BoardSpace>
         <Text variant="smallStrong" soft style={{ textAlign: "center" }}>
           {ply === 0
             ? "Start"
             : `Move ${Math.ceil(ply / 2)}${ply % 2 ? "" : "…"} ${frame?.move?.san ?? ""}`}
           {review ? ` · ${evalText(review.evals[ply] ?? 0)}` : ""}
         </Text>
-        {iris ? <IrisSays {...iris} size={44} /> : <ReviewPrompt id={id} pgn={game.pgn} />}
+        {iris ? <IrisSays {...iris} fixed size={44} /> : <ReviewPrompt id={id} pgn={game.pgn} />}
       </View>
 
       <BottomBar
@@ -179,7 +189,7 @@ export default function ReviewScreen() {
           { icon: "chart", label: "Report", disabled: !review, onPress: () => setReport(true) },
           {
             icon: "down",
-            label: ply === 0 ? "First mistake" : "Mistake",
+            label: "Mistake",
             primary: true,
             disabled: nextMistake === undefined,
             onPress: () => nextMistake !== undefined && setPly(nextMistake),
@@ -460,12 +470,12 @@ function ReviewPrompt({ id, pgn }: { id: string; pgn: string }) {
   }
 
   return (
-    <Card>
-      <Text variant="heading">Not reviewed yet</Text>
-      <Text soft>
-        {error ??
-          "Stockfish looks at every move and finds where the game turned. It takes about a minute on a phone."}
-      </Text>
+    <View style={{ gap: 8 }}>
+      {error && (
+        <Text color={colors.danger} variant="small" numberOfLines={3}>
+          {error}
+        </Text>
+      )}
       {progress !== null ? (
         <View
           style={{ height: 8, borderRadius: 4, backgroundColor: colors.sunk, overflow: "hidden" }}
@@ -486,6 +496,6 @@ function ReviewPrompt({ id, pgn }: { id: string; pgn: string }) {
         loading={progress !== null}
         onPress={() => void run()}
       />
-    </Card>
+    </View>
   )
 }

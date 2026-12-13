@@ -19,7 +19,7 @@ import {
   winPercent,
 } from "@chess/game"
 import type { GameRow } from "@chess/sync"
-import { Board, CoachPanel, type CoachTag } from "@chess/ui"
+import { CoachPanel, type CoachTag } from "@chess/ui"
 import { type ObservableParam, syncState, when } from "@legendapp/state"
 import { useValue } from "@legendapp/state/react"
 import { Link, useNavigate } from "@tanstack/react-router"
@@ -38,7 +38,8 @@ import { toast } from "@ui-sdk/react/toast"
 import { Chess, type Color, type Move, type Square } from "chess.js"
 import { useEffect, useMemo, useRef, useState } from "react"
 import type { CoachAnalysis, Progress, Puzzle } from "../../../shared/api"
-import { Rail } from "../components/AppHeader"
+import { AppHeader } from "../components/AppHeader"
+import { DesktopBoard } from "../components/DesktopBoard"
 import { secondaryButton } from "../components/styles"
 import { useGame } from "../data/hooks"
 import { auth$, library } from "../data/library"
@@ -163,8 +164,8 @@ export function ReviewScreen({ gameId }: { gameId: string }) {
 
 function Shell({ children }: { children?: React.ReactNode }) {
   return (
-    <div className="flex min-h-screen flex-col pl-22">
-      <Rail current="games" />
+    <div className="flex min-h-screen flex-col pt-(--header)">
+      <AppHeader current="games" />
       {children}
     </div>
   )
@@ -184,6 +185,7 @@ function ReviewBody({
   setPly: (ply: number) => void
 }) {
   const { game, moves, positions } = loaded
+  const navigate = useNavigate()
   const { settings } = useSettings()
   const player = game.player
   const last = moves.length
@@ -214,8 +216,9 @@ function ReviewBody({
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
+      if (event.target instanceof Element && event.target.closest('[role="menu"]')) return
       if (event.target instanceof HTMLElement && event.target.closest("input, textarea")) return
-      if (tryingRef.current) return
+      if (event.defaultPrevented || tryingRef.current) return
       const at = plyRef.current
       const step: Record<string, number> = {
         ArrowLeft: at - 1,
@@ -346,8 +349,8 @@ function ReviewBody({
   }
 
   return (
-    <div className="flex h-screen overflow-hidden pl-22">
-      <Rail current="games" />
+    <div className="flex h-screen overflow-hidden pt-(--header)">
+      <AppHeader current="games" />
       {/* The board takes the biggest square that fits between the title and the controls. */}
       <main className="min-w-0 flex-1 px-8 py-6 [container-type:size]">
         <section
@@ -375,10 +378,28 @@ function ReviewBody({
                   .join(", ")}
               </p>
             </div>
+            {!retry && ply > 0 && (
+              <Button
+                className={`${quietButton} ml-auto shrink-0`}
+                onClick={() =>
+                  navigate({
+                    to: "/",
+                    search: {
+                      practice: moves
+                        .slice(0, ply)
+                        .map((m) => m.san)
+                        .join(" "),
+                    },
+                  })
+                }
+              >
+                Practise from here
+              </Button>
+            )}
           </div>
           <div className="rounded-[22px] bg-sunk p-3.5 shadow-[0_30px_60px_-30px_rgb(5_8_14/0.9)]">
             {retry ? (
-              <Board
+              <DesktopBoard
                 pieces={retry.pieces}
                 orientation={player ?? retry.solver}
                 label={`Find a better move for ${retry.solver === "w" ? "White" : "Black"}.`}
@@ -396,7 +417,7 @@ function ReviewBody({
                 onPieceDrop={retry.dropPiece}
               />
             ) : (
-              <Board
+              <DesktopBoard
                 pieces={positions[ply]?.pieces ?? []}
                 orientation={player ?? "w"}
                 label={
@@ -510,7 +531,7 @@ function ReviewBody({
 
       <aside
         aria-label="Review"
-        className="flex w-[440px] shrink-0 flex-col gap-4 overflow-hidden bg-panel px-7 pt-7 pb-6"
+        className="flex w-[clamp(360px,34vw,440px)] shrink-0 flex-col gap-4 overflow-y-auto bg-panel px-7 pt-7 pb-6"
       >
         <div className="flex gap-2">
           <Button className={`${secondaryButton} flex-1`} onClick={exportPgn}>
@@ -864,7 +885,7 @@ function MovesPanel({
     <Tabs
       ref={panel}
       defaultValue="moves"
-      className="flex min-h-0 flex-1 flex-col rounded-xl border border-line bg-well"
+      className="flex min-h-40 flex-1 flex-col rounded-xl border border-line bg-well"
     >
       <TabsList aria-label="Moves" className="flex shrink-0 gap-1 p-2">
         <TabsTab value="moves" className={tab}>

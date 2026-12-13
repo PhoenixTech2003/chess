@@ -4,16 +4,22 @@ import {
   boardOutcome,
   isFullStrength,
   type Outcome,
+  openingPosition,
   parseTimeControl,
   parseUciMove,
   strengthLabel,
   type TrackedPiece,
-  trackPieces,
 } from "@chess/game"
-import { Chess, type Color, type Move, type PieceSymbol, type Square } from "chess.js"
+import type { Color, Move, PieceSymbol, Square } from "chess.js"
 
 export type Side = "white" | "random" | "black"
-export type GameSetup = { elo: number; side: Side; time: TimeControlId; game: number }
+export type GameSetup = {
+  elo: number
+  side: Side
+  time: TimeControlId
+  game: number
+  opening?: string
+}
 
 /** How quickly Stockfish answers: with a human-like pause, or at once. */
 export type Pace = "natural" | "instant"
@@ -55,7 +61,10 @@ function resultTag(outcome: Outcome | null): string {
  * engine and returns the function that pauses it.
  */
 export function createChessGame(setup: GameSetup, initialPace: Pace, engine: GameEngine) {
-  const chess = new Chess()
+  const opening = openingPosition(setup.opening ?? "")
+  if (!opening || opening.chess.isGameOver()) throw new Error("Invalid starting position")
+  const { chess, history, pieces } = opening
+  const initialPly = history.length
   const player = resolveSide(setup.side)
   const control = parseTimeControl(setup.time)
   const startedAt = Date.now()
@@ -63,8 +72,12 @@ export function createChessGame(setup: GameSetup, initialPace: Pace, engine: Gam
 
   let pace = initialPace
   let version = 0
-  let position: Position = { pieces: trackPieces(chess), moves: [], outcome: null, droppedId: null }
-  const history: TrackedPiece[][] = []
+  let position: Position = {
+    pieces,
+    moves: opening.moves,
+    outcome: null,
+    droppedId: null,
+  }
   let selected: Square | null = null
   let promotion: { from: Square; to: Square; dropped: boolean } | null = null
   let ready = false
@@ -117,6 +130,9 @@ export function createChessGame(setup: GameSetup, initialPace: Pace, engine: Gam
 
   function finish(outcome: Outcome) {
     stopSearch()
+    selected = null
+    promotion = null
+    clocks[chess.turn()] = Math.max(0, clockFor(chess.turn()) ?? 0)
     position = { ...position, outcome }
     changed()
   }
@@ -127,7 +143,7 @@ export function createChessGame(setup: GameSetup, initialPace: Pace, engine: Gam
     const token = ++search
     const started = performance.now()
     const elapsed = started - clocks.since
-    const moves = chess.history({ verbose: true }).map((move) => move.lan)
+    const moves = position.moves.map((move) => move.lan)
     // Given the clock, Stockfish plans for a long game and thinks for 20+ seconds a move, so the
     // app sets the time itself: a slice of what's left, capped so replies stay quick.
     const cap = isFullStrength(setup.elo) ? 3000 : 1500
@@ -219,7 +235,7 @@ export function createChessGame(setup: GameSetup, initialPace: Pace, engine: Gam
       !position.outcome &&
       !thinking &&
       chess.turn() === player &&
-      position.moves.some((move) => move.color === player)
+      position.moves.some((move, i) => i >= initialPly && move.color === player)
     )
   }
 
@@ -279,7 +295,10 @@ export function createChessGame(setup: GameSetup, initialPace: Pace, engine: Gam
     takeBack() {
       if (!canTakeBack()) return
       let undone = 0
-      while (chess.history().length && (undone === 0 || chess.turn() !== player)) {
+      while (
+        position.moves.length - undone > initialPly &&
+        (undone === 0 || chess.turn() !== player)
+      ) {
         chess.undo()
         undone++
       }
@@ -325,6 +344,8 @@ export function createChessGame(setup: GameSetup, initialPace: Pace, engine: Gam
         : `${setup.elo}, ${strengthLabel(setup.elo)}`,
       control,
       startedAt,
+      initialPly,
+      piecesAt: (ply: number) => history[ply] ?? position.pieces,
       pieces: position.pieces,
       moves: position.moves,
       droppedId: position.droppedId,

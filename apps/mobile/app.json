@@ -14,8 +14,8 @@
     "android": {
       "package": "app.chess.mobile",
       "adaptiveIcon": {
-        "foregroundImage": "./assets/icon.png",
-        "backgroundColor": "#1a2130"
+        "foregroundImage": "./assets/adaptive.png",
+        "backgroundColor": "#163937"
       }
     },
     "plugins": [
@@ -31,7 +31,15 @@
       "expo-font",
       "expo-asset",
       "expo-secure-store",
-      "expo-sqlite"
+      "expo-sqlite",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

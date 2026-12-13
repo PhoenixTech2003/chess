@@ -2,6 +2,7 @@ import { readFile, writeFile } from "node:fs/promises"
 import { setDefaultAutoSelectFamilyAttemptTimeout } from "node:net"
 import { join } from "node:path"
 import { app, BrowserWindow, dialog, ipcMain } from "electron"
+import icon from "../../build/icon.png?asset"
 import type {
   BestMoveRequest,
   CoachEvent,
@@ -36,6 +37,7 @@ function createWindow(): BrowserWindow {
     show: false,
     backgroundColor: "#1a2130",
     title: "Chess",
+    icon,
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(import.meta.dirname, "../preload/index.cjs"),

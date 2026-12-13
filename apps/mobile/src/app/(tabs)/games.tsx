@@ -1,10 +1,12 @@
 import type { GameRow } from "@chess/sync"
 import { useValue } from "@legendapp/state/react"
+import { router } from "expo-router"
 import { useState } from "react"
 import { TextInput, View } from "react-native"
 import { GameCard } from "@/components/GameCard"
 import { Sheet } from "@/components/Sheet"
 import { GameListSkeleton } from "@/components/Skeleton"
+import { Stockfish } from "@/components/Stockfish"
 import { ChipRow, SearchField, TabScreen } from "@/components/TabScreen"
 import { Button, Chip, Text } from "@/components/ui"
 import { importChessCom } from "@/data/games"
@@ -40,32 +42,36 @@ export default function Games() {
       <TabScreen
         title="Games"
         actions={
-          <Button
-            small
-            kind="secondary"
-            icon="download"
-            title="Import"
-            onPress={() => setImporting(true)}
-          />
+          games?.length ? (
+            <Button
+              small
+              kind="secondary"
+              icon="download"
+              title="Import"
+              onPress={() => setImporting(true)}
+            />
+          ) : null
         }
         toolbar={
-          <>
-            <SearchField
-              value={query}
-              onChange={setQuery}
-              placeholder="Search players or openings"
-            />
-            <ChipRow>
-              {FILTERS.map((item) => (
-                <Chip
-                  key={item.id}
-                  label={item.label}
-                  selected={filter === item.id}
-                  onPress={() => setFilter(item.id)}
-                />
-              ))}
-            </ChipRow>
-          </>
+          games?.length ? (
+            <>
+              <SearchField
+                value={query}
+                onChange={setQuery}
+                placeholder="Search players or openings"
+              />
+              <ChipRow>
+                {FILTERS.map((item) => (
+                  <Chip
+                    key={item.id}
+                    label={item.label}
+                    selected={filter === item.id}
+                    onPress={() => setFilter(item.id)}
+                  />
+                ))}
+              </ChipRow>
+            </>
+          ) : null
         }
         list={{
           data: games === null ? [] : shown,
@@ -74,23 +80,30 @@ export default function Games() {
           ListEmptyComponent:
             games === null ? (
               <GameListSkeleton />
-            ) : (
-              <View style={{ gap: 12, paddingTop: 12 }}>
-                <Text soft>
-                  {!games.length
-                    ? "No games yet. Play Stockfish with the button below, or bring in your chess.com games."
-                    : words
-                      ? `No games match “${query.trim()}”.`
-                      : "No games here. Try another filter."}
+            ) : !games.length ? (
+              <View style={{ gap: 14, paddingVertical: 32, alignItems: "center" }}>
+                <Stockfish size={72} />
+                <Text variant="heading">Your game library</Text>
+                <Text soft style={{ textAlign: "center", maxWidth: 310 }}>
+                  Play a game or import one from chess.com to replay moves and review mistakes.
                 </Text>
-                {games.length ? null : (
-                  <Button
-                    title="Import from chess.com"
-                    kind="secondary"
-                    onPress={() => setImporting(true)}
-                  />
-                )}
+                <Button
+                  title="Start a game"
+                  icon="play"
+                  style={{ alignSelf: "stretch", marginTop: 10 }}
+                  onPress={() => router.navigate("/")}
+                />
+                <Button
+                  title="Import from chess.com"
+                  kind="secondary"
+                  style={{ alignSelf: "stretch" }}
+                  onPress={() => setImporting(true)}
+                />
               </View>
+            ) : (
+              <Text soft>
+                {words ? `No games match “${query.trim()}”.` : "No games here. Try another filter."}
+              </Text>
             ),
         }}
       />

@@ -19,6 +19,7 @@ const GRID_KEYS = [
 
 export const chessboard = definePrimitive({
   name: "chessboard",
+  agent: { actions: ["press"] },
   options: { onSquarePress: "callback" },
   state: (_options: ChessboardOptions) => ({ active: null as GridCell | null }),
   api: (context) => ({
@@ -47,6 +48,7 @@ export const chessboard = definePrimitive({
       press: ({ api, props }) => api.press(props),
       attrs: (state, { props, api }) => ({ tabindex: api.grid.tabIndex(state, props) }),
       on: {
+        focus: (_event, { api, props }) => api.grid.focus(props),
         keydown: (event, { api }) => api.grid.keydown(event as KeyboardEvent),
         pointerdown: (event, { api, props }) =>
           api.grid.focus(props, { reason: "item-press", event }),

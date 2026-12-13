@@ -1,84 +1,92 @@
 import type { Move } from "chess.js"
+import boardUrl from "../assets/board/board.wav?inline"
 
-// Sounds are synthesized with Web Audio: a piece set down is a filtered burst of noise (the
-// wood) over a short low thump (the board).
-let context: AudioContext | null = null
-let noise: AudioBuffer | null = null
+let context: AudioContext | undefined
+let bank: Promise<AudioBuffer> | undefined
 
-function audio(): { ctx: AudioContext; noise: AudioBuffer } {
-  context ??= new AudioContext()
-  if (!noise) {
-    noise = context.createBuffer(1, context.sampleRate * 0.25, context.sampleRate)
-    const data = noise.getChannelData(0)
-    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
-  }
+// One inline recording keeps the first move available offline under Electron's file:// URL.
+function audio() {
+  context ??= new AudioContext({ latencyHint: "interactive" })
   if (context.state === "suspended") void context.resume()
-  return { ctx: context, noise }
+  return context
 }
 
-function knock(at: number, { pitch = 1, volume = 0.5 } = {}) {
-  const { ctx, noise } = audio()
-  const start = ctx.currentTime + at
-
-  const source = ctx.createBufferSource()
-  source.buffer = noise
-  const band = ctx.createBiquadFilter()
-  band.type = "bandpass"
-  band.frequency.value = 1900 * pitch
-  band.Q.value = 2.5
-  const click = ctx.createGain()
-  click.gain.setValueAtTime(volume, start)
-  click.gain.exponentialRampToValueAtTime(0.001, start + 0.05)
-  source.connect(band).connect(click).connect(ctx.destination)
-  source.start(start, Math.random() * 0.15, 0.06)
-
-  const body = ctx.createOscillator()
-  body.type = "sine"
-  body.frequency.setValueAtTime(190 * pitch, start)
-  body.frequency.exponentialRampToValueAtTime(90 * pitch, start + 0.08)
-  const thump = ctx.createGain()
-  thump.gain.setValueAtTime(volume * 0.9, start)
-  thump.gain.exponentialRampToValueAtTime(0.001, start + 0.1)
-  body.connect(thump).connect(ctx.destination)
-  body.start(start)
-  body.stop(start + 0.12)
-}
-
-function chime(at: number, notes: readonly number[], { volume = 0.12, length = 0.5 } = {}) {
-  const { ctx } = audio()
-  notes.forEach((frequency, i) => {
-    const start = ctx.currentTime + at + i * 0.07
-    const tone = ctx.createOscillator()
-    tone.type = "triangle"
-    tone.frequency.value = frequency
-    const gain = ctx.createGain()
-    gain.gain.setValueAtTime(0.0001, start)
-    gain.gain.exponentialRampToValueAtTime(volume, start + 0.015)
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + length)
-    tone.connect(gain).connect(ctx.destination)
-    tone.start(start)
-    tone.stop(start + length + 0.05)
-  })
-}
-
-/** The sound of a move: a capture knocks harder, castling sets down two pieces, a promotion
- * chimes, and check adds a sharp ping. */
-export function playMoveSound(move: Pick<Move, "san" | "captured" | "promotion">): void {
-  if (move.san.startsWith("O-O")) {
-    knock(0, { volume: 0.45 })
-    knock(0.11, { pitch: 1.1, volume: 0.4 })
-  } else if (move.captured) {
-    knock(0, { pitch: 0.85, volume: 0.75 })
-    knock(0.035, { pitch: 1.25, volume: 0.35 })
-  } else {
-    knock(0)
+function samples(ctx: AudioContext) {
+  if (!bank) {
+    const bytes = atob(boardUrl.slice(boardUrl.indexOf(",") + 1))
+    bank = ctx.decodeAudioData(Uint8Array.from(bytes, (c) => c.charCodeAt(0)).buffer)
   }
-  if (move.promotion) chime(0.08, [659, 880, 1319], { volume: 0.1, length: 0.45 })
-  if (move.san.includes("+")) chime(0.05, [1568], { volume: 0.07, length: 0.25 })
+  return bank
 }
 
-/** The end of a game: a rising chord for a win, a falling one for a loss, level for a draw. */
+// Offsets in the recording, measured in 200 ms slots. Avoid repeating a take
+// even when several pawns move in succession.
+const landing = { p: 0, n: 3, b: 3, r: 6, q: 6, k: 6 }
+const contact = 9
+const previous = new Map<number, number>()
+
+function take(first: number) {
+  const count = first === contact ? 2 : 3
+  const last = previous.get(first)
+  let slot = first + Math.floor(Math.random() * (last === undefined ? count : count - 1))
+  if (last !== undefined && slot >= last) slot++
+  previous.set(first, slot)
+  return slot
+}
+
+function tap(ctx: AudioContext, buffer: AudioBuffer, at: number, first: number, level: number) {
+  const source = ctx.createBufferSource()
+  source.buffer = buffer
+  source.playbackRate.value = 0.97 + Math.random() * 0.06
+  const gain = ctx.createGain()
+  gain.gain.value = level
+  source.connect(gain).connect(ctx.destination)
+  source.start(at, take(first) * 0.2, 0.2)
+}
+
+// A soft mallet with a short-lived overtone leaves the piece impact audible.
+function note(ctx: AudioContext, at: number, hz: number, level: number, decay: number) {
+  for (const harmonic of [1, 3]) {
+    const tone = ctx.createOscillator()
+    tone.frequency.value = hz * harmonic
+    const gain = ctx.createGain()
+    const end = at + decay / harmonic
+    gain.gain.setValueAtTime(0, at)
+    gain.gain.linearRampToValueAtTime(level / harmonic ** 2, at + 0.006)
+    gain.gain.exponentialRampToValueAtTime(0.0001, end)
+    tone.connect(gain).connect(ctx.destination)
+    tone.start(at)
+    tone.stop(end)
+  }
+}
+
+function play(ctx: AudioContext, buffer: AudioBuffer, move: MoveSound) {
+  const now = ctx.currentTime
+  const at = now + (move.captured ? 0.064 : 0)
+  if (move.captured) tap(ctx, buffer, now, contact, 0.62)
+  const piece = move.promotion ?? move.piece
+  tap(ctx, buffer, at, landing[piece], move.captured ? 1.08 : piece === "p" ? 0.72 : 0.88)
+  if (move.san.startsWith("O-O")) tap(ctx, buffer, at + 0.145, landing.r, 0.8)
+  if (move.promotion) {
+    note(ctx, at + 0.08, 523, 0.05, 0.46)
+    note(ctx, at + 0.17, 784, 0.042, 0.55)
+  } else if (move.san.endsWith("+")) {
+    note(ctx, at + 0.075, 880, 0.034, 0.27)
+  }
+}
+
+type MoveSound = Pick<Move, "piece" | "san" | "captured" | "promotion">
+
+export function playMoveSound(move: MoveSound): void {
+  const ctx = audio()
+  void samples(ctx).then((buffer) => play(ctx, buffer, move))
+}
+
 export function playEndSound(result: "win" | "loss" | "draw"): void {
-  const notes = { win: [523, 659, 784, 1047], loss: [494, 415, 330], draw: [523, 659, 523] }
-  chime(0.15, notes[result], { volume: 0.11, length: 0.9 })
+  const ctx = audio()
+  const notes = { win: [392, 494, 587, 784], loss: [392, 330, 247], draw: [392, 440, 392] }
+  const start = ctx.currentTime + 0.25
+  notes[result].forEach((hz, i) => {
+    note(ctx, start + i * 0.115, hz, 0.058, 1.05)
+  })
 }

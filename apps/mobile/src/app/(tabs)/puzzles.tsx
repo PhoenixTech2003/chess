@@ -5,8 +5,8 @@ import { useState } from "react"
 import { Pressable, View } from "react-native"
 import { Icon } from "@/components/Icon"
 import { MiniBoard } from "@/components/MiniBoard"
-import { ChipRow, SearchField, TabScreen } from "@/components/TabScreen"
-import { Chip, Text } from "@/components/ui"
+import { SearchField, TabScreen } from "@/components/TabScreen"
+import { Text } from "@/components/ui"
 import { useOwnPuzzles, usePuzzleStats, useStreaks } from "@/data/hooks"
 import { colors, fonts } from "@/theme"
 
@@ -39,11 +39,6 @@ export default function Puzzles() {
   return (
     <TabScreen
       title="Puzzles"
-      subtitle={
-        stats.solvedToday
-          ? `${stats.solvedToday} solved today. Swipe up for the next one.`
-          : "Pick a kind and they keep coming. Swipe up for the next one, down to go back."
-      }
       actions={
         streaks.puzzles.current > 0 ? (
           <View
@@ -68,19 +63,90 @@ export default function Puzzles() {
             placeholder="Search themes"
             onSubmit={openFirst}
           />
-          <ChipRow>
+          <View
+            style={{
+              flexDirection: "row",
+              backgroundColor: colors.sunk,
+              borderRadius: 14,
+              padding: 4,
+            }}
+          >
             {DIFFICULTIES.map((item) => (
-              <Chip
+              <Pressable
                 key={item.value}
-                label={item.name}
-                selected={difficulty === item.value}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: difficulty === item.value }}
                 onPress={() => setDifficulty(item.value)}
-              />
+                style={{
+                  flex: 1,
+                  minHeight: 40,
+                  justifyContent: "center",
+                  alignItems: "center",
+                  backgroundColor: difficulty === item.value ? colors.brass : "transparent",
+                  borderRadius: 10,
+                }}
+              >
+                <Text
+                  variant="smallStrong"
+                  color={difficulty === item.value ? colors.onBrass : colors.inkMuted}
+                >
+                  {item.name}
+                </Text>
+              </Pressable>
             ))}
-          </ChipRow>
+          </View>
         </>
       }
     >
+      {!words.length && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Start mixed puzzles"
+          onPress={() => open("mix")}
+          style={({ pressed }) => ({
+            backgroundColor: pressed ? colors.hover : colors.panel,
+            borderRadius: 18,
+            overflow: "hidden",
+            borderWidth: 1,
+            borderColor: colors.lineStrong,
+            padding: 16,
+            minHeight: 152,
+            justifyContent: "center",
+            gap: 6,
+          })}
+        >
+          <View
+            pointerEvents="none"
+            style={{ position: "absolute", right: -57, top: -12, transform: [{ rotate: "14deg" }] }}
+          >
+            <MiniBoard label="" size={176} fen="8/r1b5/1p1k4/4p3/2N5/1P1Q4/2P5/6K1 w - - 0 1" />
+          </View>
+          <Text variant="label" color={colors.brassHi}>
+            {stats.solvedToday} solved today
+          </Text>
+          <Text variant="title" style={{ maxWidth: "66%", letterSpacing: -0.8 }}>
+            Mixed puzzles
+          </Text>
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              alignSelf: "flex-start",
+              gap: 6,
+              paddingHorizontal: 16,
+              minHeight: 40,
+              borderRadius: 12,
+              backgroundColor: colors.brass,
+              marginTop: 7,
+            }}
+          >
+            <Icon name="play" size={15} color={colors.onBrass} filled />
+            <Text variant="smallStrong" color={colors.onBrass}>
+              Solve
+            </Text>
+          </View>
+        </Pressable>
+      )}
       {showMine ? (
         <MistakesCard fens={mine.map((p) => p.startFen)} onPress={() => open("mine")} />
       ) : null}
@@ -98,17 +164,19 @@ export default function Puzzles() {
             paddingBottom: 4,
           }}
         >
-          <Text variant="smallStrong" soft style={{ marginBottom: 4 }}>
+          <Text variant="heading" style={{ marginBottom: 8 }}>
             {section.title}
           </Text>
-          {section.kinds.map((kind) => (
-            <KindCard
-              key={kind.value}
-              name={kind.name}
-              about={kind.about}
-              onPress={() => open(kind.value)}
-            />
-          ))}
+          {section.kinds
+            .filter((kind) => words.length || kind.value !== "mix")
+            .map((kind) => (
+              <KindCard
+                key={kind.value}
+                name={kind.name}
+                about={kind.about}
+                onPress={() => open(kind.value)}
+              />
+            ))}
         </View>
       ))}
     </TabScreen>
@@ -152,9 +220,6 @@ function MistakesCard({ fens, onPress }: { fens: string[]; onPress: () => void }
       <View style={{ gap: 2 }}>
         <Text variant="bodyStrong">
           {fens.length} {fens.length === 1 ? "mistake" : "mistakes"} from your games
-        </Text>
-        <Text variant="small" soft>
-          Each one is a moment you had something better. Find it this time.
         </Text>
       </View>
       <View

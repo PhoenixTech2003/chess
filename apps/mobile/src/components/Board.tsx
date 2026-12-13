@@ -2,13 +2,14 @@ import {
   BOARD_HIGHLIGHTS,
   BOARD_THEMES,
   type MoveRating,
+  RATING_COLORS,
   RATING_MARK,
   type TrackedPiece,
 } from "@chess/game"
 import { useValue } from "@legendapp/state/react"
 import type { Color, PieceSymbol, Square } from "chess.js"
-import { useEffect } from "react"
-import { View } from "react-native"
+import { useEffect, useState } from "react"
+import { ActivityIndicator, Alert, View } from "react-native"
 import {
   GestureDetector,
   type PanGesture,
@@ -28,6 +29,7 @@ import Svg, { Circle, Line, Polygon, SvgXml } from "react-native-svg"
 import { scheduleOnRN } from "react-native-worklets"
 import { settings$ } from "@/data/settings"
 import { colors, fonts } from "@/theme"
+import Board3D from "./Board3D"
 import { PIECE_SVGS } from "./pieces"
 import { Text } from "./ui"
 
@@ -40,14 +42,6 @@ const NAMES: Record<PieceSymbol, string> = {
   n: "knight",
   p: "pawn",
 }
-const MARK_COLORS: Record<MoveRating, string> = {
-  best: "#5fae84",
-  good: "#5fae84",
-  pointless: "#8792a8",
-  mistake: "#d9a441",
-  blunder: "#e36a5c",
-}
-
 /** Column and row on screen (0 to 7, from the top left) of a square. */
 function cellOf(square: Square, orientation: Color): [number, number] {
   const file = FILES.indexOf(square[0] ?? "a")
@@ -87,8 +81,76 @@ export type BoardProps = {
   dragging?: SharedValue<number>
 }
 
-/** The board: tap a piece then a square, or drag it. Pieces slide between squares. */
-export function Board({
+export function Board(props: BoardProps) {
+  const style = useValue(settings$.boardStyle)
+  const theme = useValue(settings$.boardTheme)
+  if (style === "flat") return <FlatBoard {...props} />
+  return <SceneBoard {...props} medieval={style === "medieval"} theme={theme} />
+}
+function SceneBoard({
+  medieval,
+  theme,
+  ...props
+}: BoardProps & { medieval: boolean; theme: keyof typeof BOARD_THEMES }) {
+  const [ready, setReady] = useState(false)
+  const { size, pieces, orientation, selected, targets, lastMove, check, droppedId, arrow, mark } =
+    props
+  return (
+    <View style={{ width: size, height: size, borderRadius: 12, overflow: "hidden" }}>
+      <Board3D
+        position={{
+          pieces,
+          orientation,
+          selected,
+          targets,
+          lastMove,
+          check,
+          droppedId,
+          arrow,
+          mark,
+        }}
+        draggable={pieces.filter((piece) => props.canDrag?.(piece)).map((piece) => piece.square)}
+        medieval={medieval}
+        onReady={async () => setReady(true)}
+        theme={theme}
+        onPress={async (square) => props.onSquarePress?.(square)}
+        onDrop={async (from, to) => props.onPieceDrop?.(from, to)}
+        onUnavailable={async () => {
+          settings$.boardStyle.set("flat")
+          Alert.alert(
+            "3D unavailable",
+            "This device couldn’t start WebGL. Your game will continue in 2D.",
+          )
+        }}
+        dom={{
+          scrollEnabled: false,
+          bounces: false,
+          style: { width: size, height: size, backgroundColor: colors.ground },
+        }}
+      />
+      {!ready && (
+        <View
+          pointerEvents="none"
+          style={{
+            position: "absolute",
+            inset: 0,
+            backgroundColor: colors.well,
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 12,
+          }}
+        >
+          <ActivityIndicator color={colors.brassHi} />
+          <Text variant="small" soft>
+            Setting up the board…
+          </Text>
+        </View>
+      )}
+    </View>
+  )
+}
+
+function FlatBoard({
   pieces,
   orientation,
   size,
@@ -106,8 +168,7 @@ export function Board({
   dragging,
 }: BoardProps) {
   const theme = useValue(settings$.boardTheme)
-  // Settings saved before themes existed have none, so steel is the fallback.
-  const board = { ...(BOARD_THEMES[theme] ?? BOARD_THEMES.steel), ...BOARD_HIGHLIGHTS }
+  const board = { ...BOARD_THEMES[theme], ...BOARD_HIGHLIGHTS }
   const cell = size / 8
   const ownDragFrom = useSharedValue(-1)
   const dragFrom = dragging ?? ownDragFrom
@@ -226,7 +287,7 @@ export function Board({
       <View
         accessible
         accessibilityLabel={label}
-        style={{ width: size, height: size, borderRadius: 6, overflow: "hidden" }}
+        style={{ width: size, height: size, borderRadius: 10, overflow: "hidden" }}
       >
         {squares}
         <Svg width={size} height={size} style={{ position: "absolute" }} pointerEvents="none">
@@ -297,7 +358,7 @@ export function Board({
                     width: badge,
                     height: badge,
                     borderRadius: badge / 2,
-                    backgroundColor: MARK_COLORS[mark.rating],
+                    backgroundColor: RATING_COLORS[mark.rating],
                     borderWidth: 1.5,
                     borderColor: colors.ground,
                     alignItems: "center",

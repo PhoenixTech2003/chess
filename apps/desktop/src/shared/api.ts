@@ -27,6 +27,8 @@ export type Settings = {
   threads: number
   hashMb: number
   pace: Pace
+  board3D: boolean
+  medievalPieces: boolean
   boardTheme: BoardTheme
   showCoordinates: boolean
   highlightLastMove: boolean
@@ -58,6 +60,8 @@ export const DEFAULT_SETTINGS: Settings = {
   threads: 2,
   hashMb: 128,
   pace: "natural",
+  board3D: false,
+  medievalPieces: true,
   boardTheme: "steel",
   showCoordinates: true,
   highlightLastMove: true,

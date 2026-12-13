@@ -1,6 +1,14 @@
 @import "streamdown/styles.css";
 
 /* Board colour schemes, picked with data-board-theme on any ancestor. */
+[data-board-theme="twilight"] {
+  --sq-light: #e5e0f1;
+  --sq-dark: #9283b4;
+  --sq-light-last: #f8e4a0;
+  --sq-dark-last: #d5b96d;
+  --coord-on-light: #63547f;
+  --coord-on-dark: #302842;
+}
 :root,
 [data-board-theme="steel"] {
   --sq-light: #c9d0db;
@@ -41,11 +49,11 @@
   grid-template-rows: repeat(8, minmax(0, 1fr));
   width: 100%;
   aspect-ratio: 1 / 1;
-  border-radius: 6px;
+  border-radius: 10px;
   overflow: hidden;
   box-shadow:
-    0 0 0 1px #2e3950,
-    0 28px 70px rgb(5 8 14 / 0.55);
+    0 0 0 1px #ffffff12,
+    0 10px 32px #070f1c38;
   user-select: none;
 }
 
@@ -88,7 +96,6 @@
   box-shadow:
     inset 0 0 0 3px #d4a84b,
     inset 0 0 0 5px #1a2130;
-  z-index: 1;
 }
 [data-slot="chessboard-square"][data-target]::after {
   content: "";
@@ -115,12 +122,6 @@
   pointer-events: none;
 }
 [data-slot="chessboard-piece"] {
-  grid-area: 1 / 1;
-  font-family: "Noto Sans Symbols 2", serif;
-  font-size: 9.6cqi;
-  line-height: 1;
-  color: #141a24;
-  text-shadow: 0 2px 3px rgb(10 14 22 / 0.35);
   touch-action: none;
 }
 [data-slot="chessboard-pieces"] > [data-slot="chessboard-piece"] {
@@ -137,15 +138,10 @@
   pointer-events: auto;
   cursor: grab;
 }
-[data-slot="chessboard-piece"][data-color="w"] {
-  color: #f8f6f1;
-  -webkit-text-stroke: 0.02em #141a24;
-}
-
 [data-slot="chessboard-rank"],
 [data-slot="chessboard-file"] {
   position: absolute;
-  font-size: max(10px, 1.6cqi);
+  font-size: max(9px, 1.6cqi);
   font-weight: 650;
   color: var(--coord-on-light);
   pointer-events: none;
@@ -155,8 +151,8 @@
   top: 0.5cqi;
 }
 [data-slot="chessboard-file"] {
-  right: 0.7cqi;
-  bottom: 0.4cqi;
+  right: 0.45cqi;
+  bottom: 0.2cqi;
 }
 [data-tone="dark"] > [data-slot="chessboard-rank"],
 [data-tone="dark"] > [data-slot="chessboard-file"] {

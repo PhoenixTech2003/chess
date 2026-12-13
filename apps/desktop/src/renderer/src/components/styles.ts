@@ -10,4 +10,4 @@ export const segmentedItem =
   "relative z-1 min-h-11 flex-1 rounded-[7px] px-2.5 text-[15px] font-semibold text-ink-soft tabular-nums data-checked:text-on-brass"
 
 export const segmentedIndicator =
-  "absolute top-(--segmented-control-indicator-top) left-(--segmented-control-indicator-left) h-(--segmented-control-indicator-height) w-(--segmented-control-indicator-width) rounded-[7px] bg-ink opacity-0 transition-[left,width,opacity] duration-200 data-visible:opacity-100 motion-reduce:transition-none"
+  "absolute top-(--segmented-control-indicator-top) left-(--segmented-control-indicator-left) h-(--segmented-control-indicator-height) w-(--segmented-control-indicator-width) rounded-[7px] bg-brass opacity-0 transition-[left,width,opacity] duration-200 data-visible:opacity-100 motion-reduce:transition-none"

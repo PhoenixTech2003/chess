@@ -1,5 +1,5 @@
 /** The board's colour schemes; the desktop's CSS (packages/ui/src/components.css) matches. */
-export type BoardTheme = "steel" | "walnut" | "moss" | "graphite"
+export type BoardTheme = "twilight" | "steel" | "walnut" | "moss" | "graphite"
 
 export type BoardColors = {
   light: string
@@ -11,6 +11,14 @@ export type BoardColors = {
 }
 
 export const BOARD_THEMES: Record<BoardTheme, BoardColors> = {
+  twilight: {
+    light: "#e5e0f1",
+    dark: "#9283b4",
+    lightLast: "#f8e4a0",
+    darkLast: "#d5b96d",
+    coordOnLight: "#63547f",
+    coordOnDark: "#302842",
+  },
   steel: {
     light: "#c9d0db",
     dark: "#6b7b98",
@@ -46,6 +54,7 @@ export const BOARD_THEMES: Record<BoardTheme, BoardColors> = {
 }
 
 export const BOARD_THEME_NAMES: Record<BoardTheme, string> = {
+  twilight: "Twilight",
   steel: "Steel",
   walnut: "Walnut",
   moss: "Moss",

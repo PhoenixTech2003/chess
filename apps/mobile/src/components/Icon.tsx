@@ -2,8 +2,14 @@ import Svg, { Path } from "react-native-svg"
 import { colors } from "@/theme"
 
 const PATHS = {
-  home: "M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",
-  games: "M4 5h16M4 12h16M4 19h10",
+  knight: "M4 20h16v2H4zM5 17c1-4 6-5 7-9l-5 4-4-2 5-6 1-3 4 2c6 2 6 9 6 14H5ZM9 6h.1",
+  clock: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 6v6l4 2",
+  book: "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14",
+  sound: "M3 9h4l5-4v14l-5-4H3zM16 8q4 4 0 8M19 5q7 7 0 14",
+  mute: "M3 9h4l5-4v14l-5-4H3zM16 9l6 6m0-6-6 6",
+  minus: "M5 12h14",
+  history: "M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l4 2",
+
   puzzle:
     "M10 3h4v3a2 2 0 1 0 4 0V3h3v7h-3a2 2 0 1 0 0 4h3v7h-7v-3a2 2 0 1 0-4 0v3H3v-7h3a2 2 0 1 0 0-4H3V3z",
   user: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-8 9a8 8 0 0 1 16 0",

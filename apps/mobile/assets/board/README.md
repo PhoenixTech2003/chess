@@ -1,0 +1,1 @@
+The taps, captures and castling sounds are cut from the [desktop recordings](../../../desktop/src/renderer/src/assets/board/README.md). Check, promotion and results use the same mallet notes as desktop, rendered to mono PCM for offline playback.

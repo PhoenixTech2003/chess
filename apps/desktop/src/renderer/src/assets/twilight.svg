@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 124" preserveAspectRatio="xMidYMid slice">
+  <title>Moonrise over a castle in the mountains</title>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#243754"/><stop offset=".5" stop-color="#607ea3"/><stop offset=".85" stop-color="#efc577"/>
+    </linearGradient>
+    <linearGradient id="night">
+      <stop stop-color="#1a2130"/><stop offset=".27" stop-color="#1c293e" stop-opacity=".86"/><stop offset=".73" stop-color="#2b425e" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop stop-color="#ffe4a1" stop-opacity=".85"/><stop offset="1" stop-color="#f1be60" stop-opacity="0"/>
+    </radialGradient>
+    <path id="fir" d="M0 0-3 12-1 11-6 20-3 19-8 29-4 27-10 37-1 35V39H1V35L10 37 4 27 8 29 3 19 6 20 1 11 3 12Z"/>
+    <path id="star" d="M0-4 1-1 4 0 1 1 0 4-1 1-4 0-1-1Z"/>
+    <g id="tower">
+      <path d="M-7 0H7V-31L9-34V-40H5V-37H2V-40H-2V-37H-5V-40H-9V-34L-7-31Z"/>
+      <path d="M-7 0V-32L-9-34H0L-2-32V0" fill="#506687"/>
+      <path d="M-4-25v5m7-4v5" stroke="#ffdb9e" stroke-width="1.8"/>
+    </g>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h440v124H0z"/>
+  <circle cx="304" cy="57" r="88" fill="url(#glow)"/>
+  <circle cx="304" cy="57" r="31" fill="#fff1cd"/>
+  <path fill="#e1ceab" opacity=".6" d="m233 54 32-2 4-3h12l8 3 13 1zm62 13 36-3 6-3h19l13 4zm58-30 41-2 4-3h23l14 3z"/>
+  <g fill="#ffeedc">
+    <use href="#star" x="241" y="28"/><use href="#star" x="406" y="18"/>
+    <circle cx="275" cy="13" r=".9"/><circle cx="260" cy="39" r="1.4"/><circle cx="319" cy="14" r="1.3"/><circle cx="229" cy="10" r="1"/><circle cx="383" cy="24" r=".8"/><circle cx="426" cy="41" r="1.2"/>
+  </g>
+  <path fill="#617ea1" d="M0 70 165 42 205 65 224 58 256 75 277 69 313 89 371 70 406 47 440 61v63H0"/>
+  <path fill="#405873" d="m0 72 129-13 33 23 30-12 20 9 41-17 32 21 17 1 19 13 75-20 44-13v60H0"/>
+  <path fill="#96a7be" d="m205 82 48-20-8 8 8-2-18 10 7-6z"/>
+  <path fill="#2c415e" d="m0 95 185-29 43 27 12-1 66 20 44-17 90-20v49H0"/>
+  <g fill="#1b2b43">
+    <path d="M323 91V59h17V42h13V29h15v29h16v38z"/>
+    <use href="#tower" transform="translate(354 76) scale(1.08 1.25)"/>
+    <path d="M345 28h18l-4-4-5-15-5 15zm-14 24h16l-8-19zm37 10h15l-7-24z"/>
+    <path d="M354 14V5h11l-3 2 3 2h-11" stroke="#172336" fill="#e3bc66"/>
+    <path d="M334 80V51h10v29m27 10V59h10v31"/>
+    <use href="#tower" x="327" y="88"/>
+    <use href="#tower" x="365" y="86"/>
+    <use href="#tower" transform="translate(310 94) scale(.73 .78)"/>
+    <use href="#tower" transform="translate(384 92) scale(.8)"/>
+    <path d="M312 91V74h74v20zm-12 4 28-13 12 1 9-5 23 5 10-4 23 9 35-5v41H240l18-7 8-7 26-8z"/>
+    <path d="M339 58v5m10 2v5m6-11v5m21 2v5m-54 5v3m11-5v3m11-4v3m17-4v3" stroke="#ffdb9e" stroke-width="2"/>
+    <path d="M346 87v-5q4-8 8 0v5z" fill="#ffcc97"/>
+    <path d="M350 86q-48 7-16 12t-27 20h15q50-17 15-21t17-11" fill="#7d92ac"/>
+    <use href="#fir" x="400" y="53"/><use href="#fir" x="416" y="41"/><use href="#fir" x="430" y="49"/>
+    <use href="#fir" x="205" y="79"/><use href="#fir" x="217" y="85"/>
+  </g>
+  <path fill="url(#night)" d="M0 0h440v124H0z"/>
+  <g fill="#222b3d">
+    <path d="M0 93q75-5 126 7t79 6l29 5 18 6 44 5 54-7 10-6 35-6 45-35v56H0Z"/>
+    <use href="#fir" x="172" y="75"/><use href="#fir" x="191" y="85"/><use href="#fir" x="158" y="86"/>
+    <use href="#fir" x="398" y="69"/><use href="#fir" x="382" y="83"/><use href="#fir" x="372" y="88"/>
+    <use href="#fir" transform="translate(421 37) scale(1.9)"/><use href="#fir" transform="translate(439 11) scale(2.5)"/>
+  </g>
+  <g fill="#fff5e4"><use href="#star" x="193" y="36"/><circle cx="86" cy="22" r="1"/><circle cx="148" cy="27" r="1.3"/><circle cx="28" cy="29" r=".8"/><circle cx="213" cy="47" r="1.2"/></g>
+</svg>

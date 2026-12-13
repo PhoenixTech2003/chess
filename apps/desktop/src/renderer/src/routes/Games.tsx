@@ -24,7 +24,7 @@ import { toast } from "@ui-sdk/react/toast"
 import { useMemo, useState } from "react"
 import type { GameSource, ImportedGames, ImportResult, Progress } from "../../../shared/api"
 import { SignInDialog } from "../components/Account"
-import { Rail } from "../components/AppHeader"
+import { AppHeader } from "../components/AppHeader"
 import { secondaryButton, segmented, segmentedIndicator } from "../components/styles"
 import { useAuth, useGames } from "../data/hooks"
 import { auth, library } from "../data/library"
@@ -113,8 +113,8 @@ export function GamesScreen() {
 
   return (
     // The page fits the window: the table scrolls inside its frame, Iris stays put beside it.
-    <div className="flex h-screen overflow-hidden pl-22">
-      <Rail current="games" />
+    <div className="flex h-screen overflow-hidden pt-(--header)">
+      <AppHeader current="games" />
       <main className="flex min-w-0 flex-1 flex-col px-10 pt-9 pb-8">
         <div className="mx-auto flex min-h-0 w-full max-w-[960px] flex-1 flex-col gap-5">
           <div className="flex flex-wrap items-end justify-between gap-4">
@@ -159,7 +159,7 @@ export function GamesScreen() {
 
       <aside
         aria-label="Iris and your form"
-        className="flex w-[440px] shrink-0 flex-col gap-4 overflow-y-auto bg-panel px-7 pt-9 pb-6 [scrollbar-width:thin]"
+        className="flex w-[clamp(360px,34vw,440px)] shrink-0 flex-col gap-4 overflow-y-auto bg-panel px-7 pt-9 pb-6 [scrollbar-width:thin]"
       >
         <IrisCard games={games ?? []} />
         <ChessComCard />
@@ -504,7 +504,7 @@ function ImportDialog({
               <TabsTab
                 key={value}
                 value={value}
-                className="min-h-11 rounded-lg text-[15px] font-semibold text-ink-muted hover:text-ink data-selected:bg-line-strong data-selected:text-ink"
+                className="min-h-11 rounded-lg text-[15px] font-semibold text-ink-muted hover:text-ink data-selected:bg-brass data-selected:text-on-brass"
               >
                 {value === "pgn" ? "PGN" : "chess.com"}
               </TabsTab>

@@ -8,32 +8,45 @@ import {
   framesOf,
   gameFromPgn,
   groupCaptured,
-  type IrisMood,
   materialAdvantage,
   type Outcome,
+  openingName,
+  openingPosition,
   outcomeTitle,
   TIME_CONTROLS,
 } from "@chess/game"
 import { useValue } from "@legendapp/state/react"
-import type { Color, PieceSymbol } from "chess.js"
+import type { Color } from "chess.js"
 import { randomUUID } from "expo-crypto"
 import * as Haptics from "expo-haptics"
 import { router, useLocalSearchParams } from "expo-router"
 import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { Alert, Pressable, ScrollView, View } from "react-native"
+import { Alert, Pressable, ScrollView, useWindowDimensions, View } from "react-native"
 import { SvgXml } from "react-native-svg"
 import { Board } from "@/components/Board"
+import { BoardSpace } from "@/components/BoardSpace"
 import { BottomBar } from "@/components/BottomBar"
+import { Icon } from "@/components/Icon"
 import { Iris, IrisMessage, IrisSays, IrisTimeline } from "@/components/Iris"
+import { timeName } from "@/components/MatchOptions"
+import { PromotionSheet } from "@/components/PromotionSheet"
 import { PIECE_SVGS } from "@/components/pieces"
 import { Sheet } from "@/components/Sheet"
+import { Stockfish } from "@/components/Stockfish"
+import { ThemeMenu } from "@/components/ThemeMenu"
 import { Button, IconButton, Screen, Text } from "@/components/ui"
-import { useBoardSize } from "@/components/useBoardSize"
+import { useBoardSounds } from "@/components/useBoardSounds"
 import { phoneCoach } from "@/data/coach"
 import { library } from "@/data/library"
 import { settings$ } from "@/data/settings"
 import { playEngine } from "@/engine/engine"
 import { colors, fonts } from "@/theme"
+
+function validOpening(line?: string) {
+  if (!line) return
+  const position = openingPosition(line)
+  if (position && !position.chess.isGameOver()) return line
+}
 
 function readSetup(params: Record<string, string | string[] | undefined>): GameSetup {
   const one = (key: string) => {
@@ -47,11 +60,9 @@ function readSetup(params: Record<string, string | string[] | undefined>): GameS
     side: (side ?? "white") as Side,
     time: time ?? "Untimed",
     game: Number(one("game")) || 0,
+    opening: validOpening(one("opening")),
   }
 }
-
-const PROMOTIONS: PieceSymbol[] = ["q", "r", "b", "n"]
-const PROMOTION_NAMES: Record<string, string> = { q: "Queen", r: "Rook", b: "Bishop", n: "Knight" }
 
 export default function GameScreen() {
   const params = useLocalSearchParams()
@@ -70,15 +81,23 @@ export default function GameScreen() {
     over: !!game.outcome,
   })
   const [flipped, setFlipped] = useState(false)
-  // Iris stands a little above the bar; her bubble floats over the nameplate, taking no room.
-  const size = useBoardSize(coachOn ? 300 : 280)
+  const { width, height } = useWindowDimensions()
+  const compact = height < 740
+  const short = height < 680
   const savedId = useSaveWhenOver(game.outcome, game.moves.length, game.pgn, game.player)
   const orientation: Color = flipped ? (game.player === "w" ? "b" : "w") : game.player
 
   const moveCount = game.moves.length
+  const previousCount = useRef(moveCount)
+  const { playMove, playEnd } = useBoardSounds()
   useEffect(() => {
-    if (moveCount && haptics) void Haptics.selectionAsync()
-  }, [moveCount, haptics])
+    const move = game.moves.at(-1)
+    if (move && moveCount > previousCount.current) {
+      playMove(move)
+      if (haptics) void Haptics.selectionAsync()
+    }
+    previousCount.current = moveCount
+  }, [moveCount, game.moves, haptics, playMove])
 
   const engineSide: Color = game.player === "w" ? "b" : "w"
   const side = game.player === "w" ? "White" : "Black"
@@ -115,117 +134,181 @@ export default function GameScreen() {
   const material = useMemo(() => materialAdvantage(shownPieces), [shownPieces])
   const outcome = game.outcome
   useEffect(() => {
-    if (outcome) setResultOpen(true)
-  }, [outcome])
+    if (outcome) {
+      setResultOpen(true)
+      playEnd(outcome.winner === null ? "draw" : outcome.winner === game.player ? "win" : "loss")
+    }
+  }, [outcome, game.player, playEnd])
 
   function step(by: number) {
     const next = (viewing ?? moveCount) + by
     setViewing(next >= moveCount ? null : Math.max(0, next))
   }
 
-  // The moves run along the top, the players sit on either side of the board, and the actions
-  // wait in a bar at the bottom.
+  const sans = game.moves.map((move) => move.san)
+  const title =
+    openingName(sans.slice(0, viewing ?? moveCount)) ??
+    (setup.time === "Untimed" ? "Untimed game" : timeName(setup.time))
+  const showComment = !frame && !outcome && dismissed !== coach.id && (coach.line || coach.pending)
+  const moveStrip = (
+    <View
+      style={{
+        height: 40,
+        flex: short && coachOn ? 1 : undefined,
+        backgroundColor: colors.sunk,
+        borderRadius: 10,
+        overflow: "hidden",
+      }}
+    >
+      <MoveStrip
+        moves={sans}
+        current={viewing === null ? moveCount : viewing}
+        onPick={(ply) => setViewing(ply >= moveCount ? null : ply)}
+      />
+    </View>
+  )
+  function takeBack() {
+    setViewing(null)
+    game.takeBack()
+  }
   return (
-    <Screen edges={["top", "bottom"]} style={{ paddingHorizontal: 12, paddingTop: 4, gap: 0 }}>
+    <Screen
+      edges={["top", "bottom"]}
+      style={{ paddingHorizontal: 12, paddingTop: compact ? 0 : 4, gap: compact ? 3 : 8 }}
+    >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
         <IconButton name="back" label="Leave the game" onPress={leave} plain />
-        <MoveStrip
-          moves={game.moves.map((move) => move.san)}
-          current={viewing === null ? moveCount : viewing}
-          onPick={(ply) => setViewing(ply >= moveCount ? null : ply)}
-        />
+        <Text variant="bodyStrong" numberOfLines={1} style={{ flex: 1 }}>
+          {title}
+        </Text>
+        <ThemeMenu />
       </View>
-      <View style={{ flex: 1, justifyContent: "center", gap: 10 }}>
-        <PlayerRow
-          name="Stockfish"
-          color={engineSide}
-          detail={
-            game.engineError ??
-            (!game.ready ? "Waking up…" : game.thinking ? "Thinking…" : game.strength)
-          }
-          readClock={game.control ? () => game.clockFor(engineSide) ?? 0 : null}
-          advantage={material[engineSide]}
-          active={game.turn === engineSide && !outcome}
-        />
-        <View style={{ alignItems: "center", marginHorizontal: -12 }}>
-          <Board
-            size={size}
-            pieces={shownPieces}
-            orientation={orientation}
-            selected={frame ? null : game.selected}
-            targets={showTargets && !frame ? game.targets : []}
-            lastMove={
-              frame ? (frame.move ? [frame.move.from, frame.move.to] : null) : game.lastMove
+      <View style={{ flex: 1, justifyContent: "center" }}>
+        <View
+          style={{
+            flex: 1,
+            maxHeight: width + 124,
+            flexDirection: flipped ? "column-reverse" : "column",
+            gap: compact ? 4 : 10,
+          }}
+        >
+          <PlayerRow
+            name="Stockfish"
+            engine
+            color={engineSide}
+            detail={
+              game.engineError ??
+              (!game.ready ? "Waking up…" : game.thinking ? "Thinking…" : game.strength)
             }
-            check={frame ? frame.check : game.check}
-            droppedId={frame ? null : game.droppedId}
-            arrow={frame ? null : coach.arrow}
-            mark={frame ? null : coach.mark}
-            canDrag={(piece) => !frame && game.canPlay && piece.color === game.player}
-            onSquarePress={frame ? () => setViewing(null) : game.pressSquare}
-            onPieceDrop={game.dropPiece}
+            readClock={game.control ? () => game.clockFor(engineSide) ?? 0 : null}
+            advantage={material[engineSide]}
+            active={game.turn === engineSide && !outcome}
+          />
+          <BoardSpace>
+            {(size) => (
+              <Board
+                size={size}
+                pieces={shownPieces}
+                orientation={orientation}
+                selected={frame ? null : game.selected}
+                targets={showTargets && !frame ? game.targets : []}
+                lastMove={
+                  frame ? (frame.move ? [frame.move.from, frame.move.to] : null) : game.lastMove
+                }
+                check={frame ? frame.check : game.check}
+                droppedId={frame ? null : game.droppedId}
+                arrow={frame ? null : coach.arrow}
+                mark={frame ? null : coach.mark}
+                canDrag={(piece) => !frame && game.canPlay && piece.color === game.player}
+                onSquarePress={frame ? () => setViewing(null) : game.pressSquare}
+                onPieceDrop={game.dropPiece}
+              />
+            )}
+          </BoardSpace>
+          <PlayerRow
+            name="You"
+            engine={false}
+            color={game.player}
+            detail={
+              frame
+                ? "Tap board to return"
+                : game.turn === game.player && game.ready && !outcome
+                  ? `${side}, your move`
+                  : side
+            }
+            readClock={game.control ? () => game.clockFor(game.player) ?? 0 : null}
+            advantage={material[game.player]}
+            active={game.turn === game.player && !outcome}
           />
         </View>
-        <PlayerRow
-          name="You"
-          color={game.player}
-          detail={
-            frame
-              ? "Looking back, tap the board to return"
-              : game.turn === game.player && game.ready && !outcome
-                ? `${side}, your move`
-                : side
-          }
-          readClock={game.control ? () => game.clockFor(game.player) ?? 0 : null}
-          advantage={material[game.player]}
-          active={game.turn === game.player && !outcome}
-        />
       </View>
-      <View style={{ zIndex: 1 }}>
-        {coachOn &&
-        !frame &&
-        !outcome &&
-        dismissed !== coach.id &&
-        (coach.line || coach.pending) ? (
-          // Her bubble floats above her, over the nameplate, with its tail down to her.
-          <View
-            pointerEvents="box-none"
-            style={{ position: "absolute", left: 0, right: 0, bottom: "100%", marginBottom: 24 }}
+      {(!short || !coachOn) && moveStrip}
+      {coachOn && (
+        <View
+          style={{
+            height: compact ? 66 : 88,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 12,
+            paddingHorizontal: 6,
+          }}
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Iris’s commentary"
+            onPress={() => setTimeline(true)}
           >
+            <Iris mood={coach.mood} size={48} />
+          </Pressable>
+          {showComment ? (
             <IrisMessage
               key={coach.id}
-              line={coach.pending ? "…" : (coach.line ?? "")}
+              line={coach.pending ? "Thinking…" : (coach.line ?? "")}
               tag={coach.tag}
               done={!coach.pending && !coach.streaming}
               onDismiss={dismiss}
+              onRead={() => setTimeline(true)}
             />
-          </View>
-        ) : null}
-        <BottomBar
-          middle={
-            coachOn ? (
-              <IrisButton
-                mood={coach.mood}
-                said={coach.history.length}
-                onPress={() => setTimeline(true)}
-              />
-            ) : null
-          }
-          items={[
-            { icon: "menu", label: "Options", onPress: () => setMenu(true) },
-            outcome
-              ? { icon: "eye", label: "Result", primary: true, onPress: () => setResultOpen(true) }
-              : { icon: "flag", label: "Resign", onPress: resign },
-            {
-              icon: "back",
-              label: "Back",
-              disabled: viewing === 0 || moveCount === 0,
-              onPress: () => step(-1),
-            },
-            { icon: "forward", label: "Forward", disabled: !looking, onPress: () => step(1) },
-          ]}
-        />
-      </View>
+          ) : short ? (
+            moveStrip
+          ) : (
+            <Pressable
+              style={{
+                flex: 1,
+                flexDirection: "row",
+                gap: 10,
+                alignItems: "center",
+                minHeight: 48,
+              }}
+              onPress={() => setTimeline(true)}
+              accessibilityRole="button"
+            >
+              <View style={{ flex: 1 }}>
+                <Text variant="smallStrong">Coach Iris</Text>
+                <Text variant="small" soft>
+                  {coach.history.length ? "View commentary" : "Feedback as you play"}
+                </Text>
+              </View>
+              <Icon name="forward" color={colors.inkFaint} size={18} />
+            </Pressable>
+          )}
+        </View>
+      )}
+      <BottomBar
+        items={[
+          { icon: "menu", label: "Options", onPress: () => setMenu(true) },
+          outcome
+            ? { icon: "eye", label: "Result", primary: true, onPress: () => setResultOpen(true) }
+            : { icon: "undo", label: "Take back", disabled: !game.canTakeBack, onPress: takeBack },
+          {
+            icon: "back",
+            label: "Back",
+            disabled: viewing === 0 || moveCount === 0,
+            onPress: () => step(-1),
+          },
+          { icon: "forward", label: "Forward", disabled: !looking, onPress: () => step(1) },
+        ]}
+      />
       <Sheet open={menu} onClose={() => setMenu(false)}>
         <Text variant="heading">Options</Text>
         <Button
@@ -237,17 +320,17 @@ export default function GameScreen() {
             setMenu(false)
           }}
         />
-        <Button
-          kind="secondary"
-          icon="undo"
-          title="Take back"
-          disabled={!game.canTakeBack}
-          onPress={() => {
-            setViewing(null)
-            game.takeBack()
-            setMenu(false)
-          }}
-        />
+        {!outcome && (
+          <Button
+            kind="danger"
+            icon="flag"
+            title="Resign"
+            onPress={() => {
+              setMenu(false)
+              resign()
+            }}
+          />
+        )}
         <Button
           kind="ghost"
           icon="back"
@@ -284,29 +367,7 @@ export default function GameScreen() {
           />
         ) : null}
       </Sheet>
-      <Sheet open={!!game.promotion} onClose={() => game.promote(null)}>
-        <Text variant="heading">Promote to</Text>
-        <View style={{ flexDirection: "row", gap: 10 }}>
-          {PROMOTIONS.map((piece) => (
-            <Pressable
-              key={piece}
-              accessibilityRole="button"
-              accessibilityLabel={PROMOTION_NAMES[piece]}
-              onPress={() => game.promote(piece)}
-              style={({ pressed }) => ({
-                flex: 1,
-                aspectRatio: 1,
-                borderRadius: 14,
-                backgroundColor: pressed ? colors.inkFaint : colors.inkSoft,
-                alignItems: "center",
-                justifyContent: "center",
-              })}
-            >
-              <SvgXml xml={PIECE_SVGS[game.player + piece] ?? null} width={64} height={64} />
-            </Pressable>
-          ))}
-        </View>
-      </Sheet>
+      <PromotionSheet open={!!game.promotion} color={game.player} onChoose={game.promote} />
     </Screen>
   )
 }
@@ -337,6 +398,7 @@ function useSaveWhenOver(
 
 function PlayerRow({
   name,
+  engine,
   color,
   detail,
   readClock,
@@ -344,6 +406,7 @@ function PlayerRow({
   advantage,
 }: {
   name: string
+  engine: boolean
   color: Color
   detail: string
   /** Null when untimed. The clock redraws itself, so the board doesn't re-render as it ticks. */
@@ -355,21 +418,37 @@ function PlayerRow({
   const captured = groupCaptured(advantage.captured)
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 4 }}>
-      <View
-        style={{
-          width: 38,
-          height: 38,
-          borderRadius: 10,
-          backgroundColor: color === "w" ? "#f8f6f1" : "#c9d0db",
-          alignItems: "center",
-          justifyContent: "center",
-        }}
-      >
-        <SvgXml xml={PIECE_SVGS[`${color}k`] ?? null} width={30} height={30} />
-      </View>
+      {engine ? (
+        <Stockfish size={40} />
+      ) : (
+        <View
+          style={{
+            width: 38,
+            height: 38,
+            borderRadius: 10,
+            backgroundColor: color === "w" ? "#f8f6f1" : "#c9d0db",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <SvgXml xml={PIECE_SVGS[`${color}k`] ?? null} width={30} height={30} />
+        </View>
+      )}
       <View style={{ flex: 1 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Text variant="bodyStrong">{name}</Text>
+          <View
+            style={{
+              width: 12,
+              height: 12,
+              borderRadius: 6,
+              borderWidth: 1,
+              borderColor: colors.inkMuted,
+              backgroundColor: color === "w" ? colors.ink : colors.sunk,
+            }}
+          />
+          <Text variant="bodyStrong" color={active ? colors.brassHi : colors.ink}>
+            {name}
+          </Text>
           {advantage.points > 0 ? (
             <View
               style={{
@@ -380,7 +459,7 @@ function PlayerRow({
               }}
             >
               <Text variant="smallStrong" style={{ fontVariant: ["tabular-nums"] }}>
-                +{advantage.points} {advantage.points === 1 ? "point" : "points"}
+                +{advantage.points}
               </Text>
             </View>
           ) : null}
@@ -467,7 +546,7 @@ function MoveStrip({
     >
       {moves.length === 0 ? (
         <Text variant="small" soft>
-          No moves yet.
+          First move
         </Text>
       ) : (
         moves.map((san, index) => {
@@ -534,61 +613,5 @@ function ResultCard({
         <Button title="Play again" kind="secondary" style={{ flex: 1 }} onPress={again} />
       </View>
     </View>
-  )
-}
-
-/** Iris in the middle of the bar, standing a little above it; tapping her shows her commentary. */
-function IrisButton({
-  mood,
-  said,
-  onPress,
-}: {
-  mood: IrisMood
-  /** How many lines she has said, shown as a badge. */
-  said: number
-  onPress: () => void
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="Iris’s commentary"
-      accessibilityHint="Shows everything she has said this game"
-      onPress={onPress}
-      hitSlop={6}
-      style={({ pressed }) => ({
-        flex: 1,
-        alignItems: "center",
-        marginTop: -18,
-        opacity: pressed ? 0.7 : 1,
-      })}
-    >
-      <Iris mood={mood} size={60} />
-      {said > 0 ? (
-        <View
-          style={{
-            position: "absolute",
-            top: 0,
-            left: "50%",
-            marginLeft: 16,
-            minWidth: 20,
-            height: 20,
-            paddingHorizontal: 5,
-            borderRadius: 10,
-            borderWidth: 2,
-            borderColor: colors.ground,
-            backgroundColor: colors.brass,
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          <Text
-            style={{ fontFamily: fonts.bold, fontSize: 11, lineHeight: 13 }}
-            color={colors.onBrass}
-          >
-            {said}
-          </Text>
-        </View>
-      ) : null}
-    </Pressable>
   )
 }

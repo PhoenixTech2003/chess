@@ -136,7 +136,7 @@ export function readPgn(pgn: string): { chess: Chess; headers: Record<string, st
 }
 
 // Common openings by their first moves; the longest match names the game.
-const OPENINGS: readonly [string, string][] = [
+export const OPENINGS: readonly [string, string][] = [
   ["e4 e5 Nf3 Nc6 Bb5", "Ruy Lopez"],
   ["e4 e5 Nf3 Nc6 Bc4 Bc5", "Italian Game"],
   ["e4 e5 Nf3 Nc6 Bc4 Nf6", "Two Knights Defence"],

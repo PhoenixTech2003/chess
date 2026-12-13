@@ -9,7 +9,7 @@ import {
   IRIS_SKIN as SKIN,
 } from "@chess/game"
 import { type ReactNode, useEffect, useId } from "react"
-import { Pressable, ScrollView, type TextStyle, View } from "react-native"
+import { Pressable, ScrollView, type TextStyle, useWindowDimensions, View } from "react-native"
 import Animated, {
   Easing,
   FadeIn,
@@ -178,6 +178,7 @@ export function IrisSays({
    */
   fixed?: boolean
 }) {
+  const compact = useWindowDimensions().height < 700
   return (
     <View style={{ flexDirection: "row", gap: 14, alignItems: "flex-start" }}>
       <Iris mood={mood} size={size} />
@@ -208,7 +209,7 @@ export function IrisSays({
             gap: 2,
             borderWidth: 1,
             borderColor: colors.lineStrong,
-            ...(fixed ? { height: 112, justifyContent: "center" } : null),
+            ...(fixed ? { height: compact ? 88 : 108, justifyContent: "center" } : null),
           }}
         >
           {tag ? (
@@ -219,7 +220,7 @@ export function IrisSays({
           <Animated.Text
             key={fixed ? line : undefined}
             entering={fixed ? FadeIn.duration(200) : undefined}
-            numberOfLines={fixed ? (tag ? 3 : 4) : undefined}
+            numberOfLines={fixed ? (compact ? (tag ? 2 : 3) : tag ? 3 : 4) : undefined}
             adjustsFontSizeToFit={fixed}
             minimumFontScale={0.7}
             style={[TEXT_BODY, { color: colors.ink }]}
@@ -251,26 +252,20 @@ function readingTime(line: string): number {
   return Math.min(14_000, 5_000 + line.length * 50)
 }
 
-const PAPER = "#fbf6e9"
-const INK = "#141a24"
-const BUBBLE_TEXT = { fontFamily: fonts.semibold, fontSize: 14, lineHeight: 19, color: INK }
-
-/**
- * What Iris just said, as a small comic speech bubble: paper, an inked outline and a tail down to
- * her in the bar. It pops in, has a close button, and a bar that runs down once her line is
- * complete and closes it when it empties. Give it a key per line.
- */
+/** Keep live commentary below the board and open longer lines in the timeline. */
 export function IrisMessage({
   line,
   tag,
   done,
   onDismiss,
+  onRead,
 }: {
   line: string
   tag: CoachTag | null
   /** Her line has finished arriving, so the bar can start. */
   done: boolean
   onDismiss: () => void
+  onRead: () => void
 }) {
   const left = useSharedValue(1)
   const bar = useAnimatedStyle(() => ({ width: `${left.value * 100}%` }))
@@ -287,84 +282,38 @@ export function IrisMessage({
       entering={FadeIn.duration(200)}
       exiting={FadeOut.duration(200)}
       accessibilityLiveRegion="polite"
-      style={{ alignSelf: "center", maxWidth: 300, minWidth: 140 }}
+      style={{ flex: 1, gap: 3 }}
     >
-      <View
-        style={{
-          backgroundColor: PAPER,
-          borderRadius: 18,
-          borderWidth: 2,
-          borderColor: INK,
-          paddingLeft: 12,
-          paddingRight: 4,
-          paddingTop: 7,
-          paddingBottom: 8,
-          gap: 5,
-          // A slight printed shadow, just enough to lift it off the board.
-          shadowColor: INK,
-          shadowOffset: { width: 2, height: 2 },
-          shadowOpacity: 1,
-          shadowRadius: 0,
-          elevation: 3,
-        }}
-      >
-        <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 4 }}>
-          <View style={{ flexShrink: 1, gap: 3 }}>
+      <View style={{ flexDirection: "row", alignItems: "center" }}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={onRead}
+          accessibilityHint="Read the full commentary"
+          style={{ flex: 1 }}
+        >
+          <Text variant="small" numberOfLines={3}>
             {tag ? (
-              <View
-                style={{
-                  alignSelf: "flex-start",
-                  borderRadius: 4,
-                  paddingHorizontal: 6,
-                  backgroundColor: tag.tone === "muted" ? colors.inkSoft : TONE_COLOR[tag.tone],
-                }}
-              >
-                <Text
-                  style={[BUBBLE_TEXT, { fontFamily: fonts.bold, fontSize: 11, lineHeight: 16 }]}
-                >
-                  {tag.text}
-                </Text>
-              </View>
+              <Text variant="smallStrong" color={TONE_COLOR[tag.tone]}>
+                {tag.text} ·{" "}
+              </Text>
             ) : null}
-            <Text numberOfLines={4} style={BUBBLE_TEXT}>
-              {emphasis(line, { ...BUBBLE_TEXT, fontFamily: fonts.heavy })}
-            </Text>
-          </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Dismiss"
-            onPress={onDismiss}
-            hitSlop={10}
-            style={{ width: 24, alignItems: "center", paddingTop: 1 }}
-          >
-            <Icon name="close" size={14} color={INK} />
-          </Pressable>
-        </View>
-        <View style={{ height: 3, marginRight: 8, borderRadius: 2, backgroundColor: "#e6dcc4" }}>
-          <Animated.View style={[{ height: 3, borderRadius: 2, backgroundColor: INK }, bar]} />
-        </View>
+            {emphasis(line, { fontSize: 14, lineHeight: 20 })}
+          </Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Dismiss"
+          onPress={onDismiss}
+          style={{ width: 38, minHeight: 44, alignItems: "center", justifyContent: "center" }}
+        >
+          <Icon name="close" size={17} color={colors.inkSoft} />
+        </Pressable>
       </View>
-      {/* The tail, down to Iris. Its fill covers the bubble's outline where they meet. */}
-      <Svg
-        width={22}
-        height={13}
-        viewBox="0 0 22 13"
-        style={{ position: "absolute", bottom: -11, left: "50%", marginLeft: -11 }}
-      >
-        <Path d="M0 0 L22 0 L11 12 Z" fill={PAPER} />
-        <Path
-          d="M1 1 L11 12 L21 1"
-          fill="none"
-          stroke={INK}
-          strokeWidth={2}
-          strokeLinejoin="round"
-        />
-      </Svg>
+      <Animated.View style={[{ height: 2, borderRadius: 1, backgroundColor: colors.brass }, bar]} />
     </Animated.View>
   )
 }
 
-/** "12. Nf3" for White's move, "12… Nf6" for Black's. */
 function moveLabel({ ply, san, color }: CoachRemark): string {
   const number = Math.ceil(ply / 2)
   return color === "w" ? `${number}. ${san}` : `${number}… ${san}`

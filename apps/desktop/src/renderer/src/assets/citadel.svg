@@ -1,0 +1,30 @@
+<svg viewBox="0 0 430 116" xmlns="http://www.w3.org/2000/svg">
+  <title>Hilltop citadel</title>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#142325"/><stop offset="1" stop-color="#465452"/>
+    </linearGradient>
+    <linearGradient id="haze">
+      <stop stop-color="#182426"/><stop offset=".41" stop-color="#182426" stop-opacity=".9"/><stop offset=".86" stop-color="#182426" stop-opacity="0"/>
+    </linearGradient>
+    <path id="tower" d="M-7 0v-39l-2-4h2l7-22 7 22h2l-2 4V0" fill="#142123"/>
+    <path id="window" d="M0 0v-4l1-2 1 2v4z" fill="#fcd693"/>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h430v116H0z"/>
+  <circle cx="331" cy="52" r="34" fill="#dbbf89"/>
+  <path fill="#8c9585" opacity=".36" d="m192 38 91 4 19-2 54 6-120 1zm162 16 56-7 20 2v6zM260 56l86-2-36 4h-50z"/>
+  <path fill="#334343" d="m10 70 192-9 31 6 34-15 15 8 12-1 29 18 42-15 8 2 31-21 26 7v66H0Z"/>
+  <path fill="#263636" d="m105 91 91-24 36 11 15-2 41 13 78-8 32-18 9 3 23-9v59H0Z"/>
+  <use href="#tower" transform="translate(293 91) scale(.8)"/>
+  <use href="#tower" transform="translate(326 87) scale(.73)"/>
+  <path fill="#142123" d="M270 97V77h4v3h4v-3h4v3h7V67h10l9-17 10 17h8v6h16v17z"/>
+  <use href="#tower" transform="translate(310 88) scale(1.08)"/>
+  <use href="#tower" transform="translate(339 94) scale(.54)"/>
+  <path stroke="#162324" d="M310 20V6m-17 36V28m33 16v-9"/>
+  <path fill="#b28a55" d="M310 7q-7 5-16 1 4 5 16 4zm-17 22-10 3 10 1z"/>
+  <use href="#window" x="306" y="56"/><use href="#window" x="311" y="56"/>
+  <use href="#window" x="291" y="68"/><use href="#window" x="325" y="69"/>
+  <path fill="#142123" d="m113 116 112-14 32-6 19-9 11 1 11-8 31 4 17 6 10 9 25 3 22-17 27-7v38Z"/>
+  <path d="m247 39 6 1 5-3m2 12 5 1 4-4m111-18 6 2 6-4" fill="none" stroke="#182426" stroke-width="1.6"/>
+  <path fill="url(#haze)" d="M0 0h430v116H0z"/>
+</svg>

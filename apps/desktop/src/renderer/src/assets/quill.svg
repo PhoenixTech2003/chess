@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <title>Iris’s quill</title>
+  <circle cx="50" cy="50" r="44" fill="#151c21" stroke="#997143"/>
+  <path stroke="#ebc483" stroke-width="2" fill="none" d="M50 12C13 24 13 76 50 88C87 76 87 24 50 12ZM31 78Q52 47 67 30M36 75h30"/>
+  <path fill="#e0b877" d="M36 63Q36 31 70 24L65 39L54 45L63 43L57 51L48 54L55 54Q48 62 40 64L64 31Q44 47 36 63"/>
+  <path fill="#a87d40" d="m12 50 5-8 5 8-5 8zm66 0 5-8 5 8-5 8z"/>
+</svg>

@@ -1,253 +1,306 @@
+import { useOpening } from "@chess/core"
 import {
   isFullStrength,
+  OPENINGS,
+  openingName,
   parseTimeControl,
   STRENGTH_PRESETS,
   strengthLabel,
   TIME_CONTROLS,
   type TimeControlId,
-  trackPieces,
 } from "@chess/game"
-import { Board, PlayerCard } from "@chess/ui"
-import { Link } from "@tanstack/react-router"
+import { ChessPiece, Iris } from "@chess/ui"
+import { useNavigate } from "@tanstack/react-router"
+import { Button } from "@ui-sdk/react/button"
 import { Radio, RadioGroup } from "@ui-sdk/react/radio"
-import { Chess } from "chess.js"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select"
+import {
+  Slider,
+  SliderControl,
+  SliderIndicator,
+  SliderThumb,
+  SliderTrack,
+} from "@ui-sdk/react/slider"
+import { Switch, SwitchThumb } from "@ui-sdk/react/switch"
 import { useEffect, useState } from "react"
-import { Rail } from "../components/AppHeader"
-import { useStreaks } from "../data/hooks"
+import { AppHeader, Icon, toolButton } from "../components/AppHeader"
+import { PlayBoard } from "../components/PlayBoard"
+import { PromotionDialog } from "../components/PromotionDialog"
+import { playMoveSound } from "../game/board-sounds"
 import type { Side } from "../router"
+import { useSettings } from "../settings"
 
-const START_PIECES = trackPieces(new Chess())
 const SETUP_KEY = "last-setup"
-
 type Setup = { elo: number; side: Side; time: TimeControlId }
-
 function loadSetup(): Setup {
+  const defaults: Setup = { elo: 1900, side: "white", time: "10+0" }
   try {
-    const saved = JSON.parse(localStorage.getItem(SETUP_KEY) ?? "null") as Partial<Setup> | null
-    return { elo: 1900, side: "white", time: "10+0", ...saved }
+    return { ...defaults, ...JSON.parse(localStorage.getItem(SETUP_KEY) ?? "null") }
   } catch {
-    return { elo: 1900, side: "white", time: "10+0" }
+    return defaults
   }
 }
-
-const SIDES: { value: Side; label: string; colors: ("w" | "b")[]; phrase: string }[] = [
-  { value: "white", label: "White", colors: ["w"], phrase: "White" },
-  { value: "random", label: "Random", colors: ["w", "b"], phrase: "either colour" },
-  { value: "black", label: "Black", colors: ["b"], phrase: "Black" },
-]
-
-/** How a clock reads on its button: "10:00" for 10+0, "3+2" when moves add time. */
-function clockFace(id: TimeControlId): string {
-  if (id === "Untimed") return "None"
-  const [minutes, increment] = id.split("+")
-  return increment === "0" ? `${minutes}:00` : id
-}
+const sides = ["white", "random", "black"] as const
 
 function clockName(id: TimeControlId): string {
-  if (id === "Untimed") return "No clock"
+  if (id === "Untimed") return "Untimed"
   const [minutes, increment] = id.split("+")
   return increment === "0"
     ? `${minutes} minutes each`
     : `${minutes} minutes each, plus ${increment} seconds a move`
 }
 
-const option =
-  "rounded-xl border-2 border-line-strong bg-ground text-ink-faint hover:border-ink-dim data-checked:border-brass data-checked:text-ink"
+const choices = [
+  { value: "", label: "Standard position" },
+  ...OPENINGS.map(([value, label]) => ({ value, label })).sort(
+    (a, b) => a.label.localeCompare(b.label) || a.value.length - b.value.length,
+  ),
+]
 
-export function HomeScreen() {
-  const [setup, setSetup] = useState(loadSetup)
+export function HomeScreen({ practice }: { practice?: string }) {
+  const { settings, update } = useSettings()
+  const opening = useOpening(practice ?? "", settings.boardSounds ? playMoveSound : undefined)
+  const [setup, setSetup] = useState<Setup>(() =>
+    practice ? { ...loadSetup(), side: opening.turn === "w" ? "white" : "black" } : loadSetup(),
+  )
   const { elo, side, time } = setup
-  const label = strengthLabel(elo)
+  const navigate = useNavigate()
+  const { line, turn, over } = opening
+  const items = choices.some((o) => o.value === line)
+    ? choices
+    : [{ value: line, label: openingName(line.split(" ")) ?? "Custom position" }, ...choices]
+  const player = side === "black" ? "b" : "w"
+  const control = parseTimeControl(time)
+  const level = strengthLabel(elo)
   const full = isFullStrength(elo)
-  const sidePhrase = SIDES.find((item) => item.value === side)?.phrase ?? "White"
-
   useEffect(() => localStorage.setItem(SETUP_KEY, JSON.stringify(setup)), [setup])
 
-  const change = (patch: Partial<Setup>) => setSetup((current) => ({ ...current, ...patch }))
-  const control = parseTimeControl(time)
-  const readClock = control ? () => control.initialMs : null
-
   return (
-    <div className="flex h-screen overflow-hidden pl-22">
-      <Rail current="play" />
-
-      {/* The board takes the biggest square the window allows, with a nameplate above and below. */}
-      <main inert className="min-w-0 flex-1 px-8 py-8 [container-type:size]">
-        <div className="mx-auto flex h-full w-(--board) flex-col justify-center gap-3.5 [--board:min(100cqh_-_150px,100cqw,720px)]">
-          <PlayerCard
-            plate
-            name="Stockfish"
-            detail={full ? "Full strength" : `${label}, about ${elo}`}
-            color={side === "black" ? "w" : "b"}
-            readClock={readClock}
-            active={false}
-          />
-          <div className="rounded-[22px] bg-sunk p-3.5 shadow-[0_30px_60px_-30px_rgb(5_8_14/0.9)]">
-            <Board
-              pieces={START_PIECES}
-              orientation={side === "black" ? "b" : "w"}
-              label={`Starting position, seen from ${side === "black" ? "Black" : "White"}’s side`}
-            />
-          </div>
-          <PlayerCard
-            plate
-            name="You"
-            detail={side === "random" ? "White or Black" : side === "black" ? "Black" : "White"}
-            color={side === "black" ? "b" : "w"}
-            readClock={readClock}
-            active={false}
-          />
-        </div>
-      </main>
-
-      <aside
-        aria-labelledby="setup-title"
-        className="flex w-[440px] shrink-0 flex-col gap-5 overflow-hidden bg-panel px-8 pt-8 pb-6"
-      >
-        <h1 id="setup-title" className="m-0 text-2xl font-[800] [font-stretch:112%]">
-          Next game
+    <div className="play-space">
+      <AppHeader current="play" />
+      <PlayBoard
+        {...opening.board}
+        player={player}
+        orientation={player}
+        label={`Opening board. ${turn === "w" ? "White" : "Black"} to move. Play either side to set up a game.`}
+        playerDetail={side === "random" ? "Random colour" : side === "white" ? "White" : "Black"}
+        engineDetail={full ? level : `${level} · ${elo} Elo`}
+        readClock={() => control?.initialMs ?? null}
+      />
+      <aside className="play-panel" aria-labelledby="setup-title">
+        <h1 className="scene" id="setup-title">
+          New game
         </h1>
-
-        <div className="flex flex-col gap-2">
-          <span id="opponent-label" className="text-sm font-[650] text-ink-faint">
-            Opponent
-          </span>
-          <RadioGroup
-            aria-labelledby="opponent-label"
-            value={label}
-            onValueChange={(value) => {
-              const preset = STRENGTH_PRESETS.find((item) => item.name === value)
-              if (preset) change({ elo: preset.elo })
-            }}
-            className="grid grid-cols-2 gap-0.5 rounded-2xl bg-ground p-1"
-          >
-            {STRENGTH_PRESETS.map((preset) => {
-              const on = preset.name === label
-              return (
-                <Radio
-                  key={preset.name}
-                  value={preset.name}
-                  className="flex min-h-11 items-center gap-2 rounded-xl px-3 text-left text-[15px] font-[550] text-ink-soft hover:bg-hover data-checked:bg-brass data-checked:font-[750] data-checked:text-on-brass"
-                >
-                  <span className="flex-1">{preset.name}</span>
+        <div className="setup">
+          <div>
+            <div className="flex items-center justify-between">
+              <span className="setup-label">Opponent strength</span>
+              <span className="text-sm font-semibold text-brass">
+                {full ? level : `${level} · ${elo}`}
+              </span>
+            </div>
+            <Slider
+              aria-label="Stockfish strength"
+              value={STRENGTH_PRESETS.findIndex((p) => p.name === level)}
+              onValueChange={(index) => {
+                const preset = STRENGTH_PRESETS[index]
+                if (preset) setSetup({ ...setup, elo: preset.elo })
+              }}
+              min={0}
+              max={STRENGTH_PRESETS.length - 1}
+              step={1}
+              format={(i) => STRENGTH_PRESETS[i]?.name ?? ""}
+            >
+              <SliderControl className="flex h-8 cursor-pointer items-center px-2">
+                <SliderTrack className="relative h-[5px] w-full rounded-full bg-line-strong">
+                  <SliderIndicator className="rounded-full bg-brass" />
                   <span
-                    className={`text-[15px] tabular-nums ${on ? "text-on-brass-muted" : "text-ink-dim"}`}
+                    className="pointer-events-none absolute -inset-x-1 inset-y-0 flex items-center justify-between"
+                    aria-hidden="true"
                   >
-                    {isFullStrength(preset.elo) ? "Max" : on ? elo : preset.elo}
+                    {STRENGTH_PRESETS.map((p) => (
+                      <span
+                        key={p.elo}
+                        className={`size-2 rounded-full ${p.elo <= elo ? "bg-brass" : "bg-ink-dim"}`}
+                      />
+                    ))}
                   </span>
-                </Radio>
-              )
-            })}
-          </RadioGroup>
-        </div>
-
-        <div className="flex flex-col gap-2">
-          <span id="side-label" className="text-sm font-[650] text-ink-faint">
-            You play
-          </span>
-          <RadioGroup
-            aria-labelledby="side-label"
-            value={side}
-            onValueChange={(value) => value && change({ side: value as Side })}
-            className="grid grid-cols-3 gap-2"
-          >
-            {SIDES.map((item) => (
-              <Radio
-                key={item.value}
-                value={item.value}
-                className={`${option} flex min-h-[76px] flex-col items-center justify-center gap-1.5 text-[13px] font-[650]`}
+                  <SliderThumb
+                    aria-label="Opponent strength"
+                    className="size-[18px] rounded-full border-[4px] border-brass bg-white shadow-md has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-brass"
+                  />
+                </SliderTrack>
+              </SliderControl>
+            </Slider>
+            <div className="flex justify-between text-xs text-ink-faint">
+              <span>Novice</span>
+              <span>Full strength</span>
+            </div>
+          </div>
+          <div>
+            <div className="flex items-center justify-between">
+              <span className="setup-label" id="opening">
+                Opening
+              </span>
+              <span role="status" className={over ? "text-danger" : "text-xs text-ink-faint"}>
+                {over
+                  ? "Game over · undo a move"
+                  : line
+                    ? `${turn === "w" ? "White" : "Black"} to move`
+                    : "Or play on the board"}
+              </span>
+            </div>
+            <div className="options flex gap-1">
+              <Select
+                items={items}
+                value={line}
+                onValueChange={(v) => {
+                  if (typeof v === "string") opening.change(v)
+                }}
               >
-                <span className="flex gap-1">
-                  {item.colors.map((color) => (
-                    <span
-                      key={color}
-                      aria-hidden="true"
-                      data-slot="chessboard-piece"
-                      data-color={color}
-                      className="flex size-8 items-center justify-center rounded-lg bg-[#c9d0db] text-[23px]! data-[color=w]:bg-[#f8f6f1]"
+                <SelectTrigger
+                  aria-labelledby="opening"
+                  title={line}
+                  className="setup-choice min-w-0 flex-1 justify-start! px-3"
+                >
+                  <Icon size={18} path="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14" />
+                  <SelectValue className="truncate" />
+                  <span className="ml-auto">
+                    <Icon path="m6 9 6 6 6-6" size={17} />
+                  </span>
+                </SelectTrigger>
+                <SelectContent className="popup max-h-[min(370px,var(--available-height))] min-w-(--anchor-width) overflow-y-auto rounded-xl border border-line-strong bg-panel p-1.5 text-ink shadow-xl">
+                  {items.map((o) => (
+                    <SelectItem
+                      value={o.value}
+                      key={o.value}
+                      className="cursor-pointer rounded-lg px-3 py-2 text-sm data-highlighted:bg-hover data-selected:text-brass"
                     >
-                      {"\u265A\uFE0E"}
-                    </span>
+                      <span className="block font-semibold">{o.label}</span>
+                      {o.value && (
+                        <span className="block max-w-60 truncate text-xs text-ink-faint">
+                          {o.value}
+                        </span>
+                      )}
+                    </SelectItem>
                   ))}
-                </span>
-                {item.label}
-              </Radio>
-            ))}
-          </RadioGroup>
-        </div>
-
-        <div className="flex flex-col gap-2">
-          <span id="clock-label" className="text-sm font-[650] text-ink-faint">
-            Clock
-          </span>
-          <RadioGroup
-            aria-labelledby="clock-label"
-            value={time}
-            onValueChange={(value) => value && change({ time: value as TimeControlId })}
-            className="grid grid-cols-6 gap-1.5"
+                </SelectContent>
+              </Select>
+              {line && (
+                <>
+                  <Button
+                    className={toolButton}
+                    aria-label="Undo opening move"
+                    title="Undo opening move"
+                    onClick={opening.undo}
+                  >
+                    <Icon path="m9 5-6 5 6 5M4 10h10a5 5 0 0 1 0 10h-2" />
+                  </Button>
+                  <Button
+                    className={toolButton}
+                    aria-label="Reset board"
+                    title="Reset board"
+                    onClick={() => opening.change("")}
+                  >
+                    <Icon path="M3 11a9 9 0 1 1 2 7M3 5v6h6" />
+                  </Button>
+                </>
+              )}
+            </div>
+          </div>
+          <div>
+            <span id="clock" className="setup-label">
+              Time control
+            </span>
+            <RadioGroup
+              aria-labelledby="clock"
+              value={time}
+              onValueChange={(v) => v && setSetup({ ...setup, time: v as TimeControlId })}
+              className="options grid grid-cols-3"
+            >
+              {TIME_CONTROLS.map((id) => (
+                <Radio
+                  key={id}
+                  value={id}
+                  aria-label={clockName(id)}
+                  title={clockName(id)}
+                  className="setup-choice tabular-nums"
+                >
+                  {id === "Untimed" ? (
+                    <Icon
+                      path="M12 12C9 7 8 7 6 7a5 5 0 0 0 0 10c5 0 7-10 12-10a5 5 0 1 1 0 10c-2 0-3 0-6-5Z"
+                      size={23}
+                    />
+                  ) : id.endsWith("+0") ? (
+                    `${id.split("+")[0]} min`
+                  ) : (
+                    id.replace("+", " + ")
+                  )}
+                </Radio>
+              ))}
+            </RadioGroup>
+          </div>
+          <div>
+            <span id="side" className="setup-label">
+              Play as
+            </span>
+            <RadioGroup
+              aria-labelledby="side"
+              value={side}
+              onValueChange={(v) => v && setSetup({ ...setup, side: v as Side })}
+              className="options grid grid-cols-3"
+            >
+              {sides.map((value) => (
+                <Radio key={value} value={value} className="setup-choice">
+                  <span className="relative size-6">
+                    <ChessPiece
+                      color={value === "black" ? "b" : "w"}
+                      type="k"
+                      className="size-full drop-shadow-[0_0_1px_#ffffffbb]"
+                    />
+                    {value === "random" && (
+                      <ChessPiece
+                        color="b"
+                        type="k"
+                        className="absolute inset-0 size-full [clip-path:inset(0_0_0_50%)]"
+                      />
+                    )}
+                  </span>
+                  {value.charAt(0).toUpperCase() + value.slice(1)}
+                </Radio>
+              ))}
+            </RadioGroup>
+          </div>
+          <label className="flex cursor-pointer items-center gap-3 border-t border-line pt-[clamp(8px,2vh,20px)]">
+            <Iris mood={settings.coach ? "neutral" : "asleep"} size={40} />
+            <span className="flex-1">
+              <span className="setup-label">Coach Iris</span>
+              <span className="block text-[13px] text-ink-faint">Live feedback on your moves</span>
+            </span>
+            <Switch
+              aria-label="Coach Iris"
+              className="relative h-6 w-11 rounded-full bg-ink-dim/70 data-checked:bg-brass"
+              checked={settings.coach}
+              onCheckedChange={(coach) => update({ coach })}
+            >
+              <SwitchThumb className="absolute top-1 left-1 size-4 rounded-full bg-white transition-transform data-checked:translate-x-5 data-checked:bg-on-brass motion-reduce:transition-none" />
+            </Switch>
+          </label>
+          <Button
+            disabled={over}
+            onClick={() =>
+              navigate({ to: "/game", search: { ...setup, opening: line, game: Date.now() } })
+            }
+            className="flex h-[clamp(44px,6.5vh,58px)] shrink-0 items-center justify-center gap-2 rounded-xl bg-brass text-[17px] font-bold text-on-brass hover:bg-brass-hi disabled:opacity-50"
           >
-            {TIME_CONTROLS.map((id) => (
-              <Radio
-                key={id}
-                value={id}
-                aria-label={clockName(id)}
-                className={`${option} min-h-12 px-0 text-[15px] font-[750] tabular-nums`}
-              >
-                {clockFace(id)}
-              </Radio>
-            ))}
-          </RadioGroup>
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18">
+              <path fill="currentColor" d="M3 3q0-2 2-1l11 6q2 1 0 2L5 16q-2 1-2-1Z" />
+            </svg>
+            {line ? "Play from here" : "Start game"}
+          </Button>
         </div>
-
-        <Link
-          to="/game"
-          search={{ ...setup, game: Date.now() }}
-          className="flex min-h-14 items-center justify-center rounded-[14px] bg-brass px-4 text-[17px] font-[800] text-on-brass no-underline hover:bg-brass-hi"
-        >
-          {full
-            ? `Play full-strength Stockfish as ${sidePhrase}`
-            : `Play ${label} as ${sidePhrase}`}
-        </Link>
-
-        <StreakStrip />
       </aside>
-    </div>
-  )
-}
-
-/** This week's games as dots, and the streak in one plain sentence. */
-function StreakStrip() {
-  const { games, puzzles } = useStreaks()
-  const days = (n: number) => `${n} day${n === 1 ? "" : "s"}`
-  return (
-    <div className="mt-auto flex flex-wrap items-center gap-3.5 border-t border-line-strong pt-[18px]">
-      <ol aria-label="Games, the last seven days" className="m-0 flex list-none gap-[5px] p-0">
-        {games.week.map((day, i) => (
-          <li
-            // biome-ignore lint/suspicious/noArrayIndexKey: the seven days in order
-            key={i}
-            aria-label={`${day.today ? "Today" : day.label}: ${day.done ? "played" : "not yet"}`}
-            className={`size-3.5 rounded-full ${
-              day.done
-                ? "bg-brass"
-                : day.today
-                  ? "border-[1.5px] border-dashed border-brass"
-                  : "border-[1.5px] border-line-strong"
-            }`}
-          />
-        ))}
-      </ol>
-      <p className="m-0 text-sm text-ink-soft">
-        {games.current ? (
-          <>
-            <span className="font-bold text-ink">{days(games.current)} of games in a row.</span>
-            {games.best > games.current && ` Best is ${games.best}.`}
-          </>
-        ) : (
-          "Play a game today to start a streak."
-        )}
-        {puzzles.current > 0 && ` Puzzles: ${days(puzzles.current)}.`}
-      </p>
+      <PromotionDialog open={!!opening.promotion} color={turn} onChoose={opening.promote} />
     </div>
   )
 }

@@ -12,7 +12,7 @@ import {
 import { Chess } from "chess.js"
 import { useEffect, useMemo, useState } from "react"
 import type { PuzzleDifficulty } from "../../../shared/api"
-import { Rail } from "../components/AppHeader"
+import { AppHeader } from "../components/AppHeader"
 import { segmented, segmentedIndicator, segmentedItem } from "../components/styles"
 import { useOwnPuzzles, usePuzzleStats } from "../data/hooks"
 
@@ -54,8 +54,8 @@ export function PuzzlesScreen() {
         : "Pick something. I’ll keep them coming."
 
   return (
-    <div className="flex h-screen overflow-hidden pl-22">
-      <Rail current="puzzles" />
+    <div className="flex h-screen overflow-hidden pt-(--header)">
+      <AppHeader current="puzzles" />
       <main className="flex min-w-0 flex-1 flex-col px-10 pt-9 pb-6">
         <div className="mx-auto flex min-h-0 w-full max-w-[960px] flex-1 flex-col gap-5">
           <div className="flex flex-wrap items-end justify-between gap-4">
@@ -167,7 +167,7 @@ export function PuzzlesScreen() {
 
       <aside
         aria-label="Iris and your form"
-        className="flex w-[440px] shrink-0 flex-col gap-5 overflow-hidden bg-panel px-7 pt-9 pb-6"
+        className="flex w-[clamp(360px,34vw,440px)] shrink-0 flex-col gap-5 overflow-y-auto bg-panel px-7 pt-9 pb-6"
       >
         <section aria-label="Iris" className="flex items-center gap-4">
           <Iris mood={stats && stats.streak >= 5 ? "impressed" : "smug"} size={80} />

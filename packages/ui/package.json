@@ -5,7 +5,9 @@
   "exports": {
     ".": "./src/index.ts",
     "./theme.css": "./src/theme.css",
-    "./components.css": "./src/components.css"
+    "./components.css": "./src/components.css",
+    "./camera-commands": "./src/three/commands.ts",
+    "./three": "./src/three/scene.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"
@@ -16,13 +18,15 @@
     "@ui-sdk/react": "^0.1.0-beta.23",
     "chess.js": "^1.4.0",
     "motion": "^14.14.0",
-    "streamdown": "^2.8.1"
+    "streamdown": "^2.8.1",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "@types/three": "^0.187.0"
   },
   "peerDependencies": {
     "react": "^19.2.0",
