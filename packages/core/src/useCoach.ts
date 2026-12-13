@@ -1,6 +1,5 @@
 import type { CoachTag, IrisEvent, Score } from "@chess/game"
 import {
-  engineSlipped,
   type IrisMood,
   type IrisPhase,
   irisBoard,
@@ -64,8 +63,6 @@ const IDLE: Omit<CoachState, "history"> = {
   mark: null,
 }
 
-const SLIPPED: CoachTag = { text: "They slipped", tone: "good" }
-
 const TAGS: Record<MoveRating, CoachTag | null> = {
   best: { text: "Great find", tone: "good" },
   good: null,
@@ -77,7 +74,7 @@ const TAGS: Record<MoveRating, CoachTag | null> = {
 /**
  * Iris follows the game. Stockfish (a separate, full-strength one) rates each move, and the app
  * turns that into her face, the board drawings and, through Gemma, one line of reaction.
- * Stockfish's own moves get a word only when it slips, and never an arrow: Iris doesn't hint.
+ * She speaks only about the player's moves: Stockfish's replies get no comment.
  */
 export function useCoach(input: {
   enabled: boolean
@@ -149,16 +146,13 @@ export function useCoach(input: {
     seen.current = count
 
     const move = moves[count - 1]
-    if (!move) return
-    const mine = move.color === player
+    if (!move || move.color !== player) return
     const token = epoch.current
     const lans = moves.map((m) => m.lan)
     const live = () => token === epoch.current
 
     voiceRef.current?.hush()
-    if (mine) {
-      setState((current) => ({ ...current, mood: "thinking", arrow: null, mark: null }))
-    }
+    setState((current) => ({ ...current, mood: "thinking", arrow: null, mark: null }))
 
     void (async () => {
       const [before, after] = await Promise.all([
@@ -175,73 +169,39 @@ export function useCoach(input: {
       const standing = standingFor(after.score)
       const facts = { standing, phase: phaseOf(moves) }
 
-      let event: IrisEvent | null = null
-      if (mine) {
-        const mood = moodForPlayerMove(review.rating, move)
-        const wrong =
-          review.rating === "pointless" ||
-          review.rating === "mistake" ||
-          review.rating === "blunder"
-        const best = wrong && before.bestMove ? parseUciMove(before.bestMove) : null
-        const arrow = best ? { from: best.from as Square, to: best.to as Square } : null
-        const marked = wrong || mood === "impressed"
-        const speaks = worthComment(review.rating, mood)
-        streak.current = wrong ? streak.current + 1 : 0
-        setState({
-          id: speaks ? ++speech.current : speech.current,
-          mood,
-          tag: speaks ? TAGS[review.rating] : null,
-          line: null,
-          pending: speaks,
-          streaming: false,
-          arrow,
-          mark: marked ? { square: move.to, rating: review.rating } : null,
-        })
-        if (speaks) {
-          event = {
-            mover: "player",
-            rating: review.rating,
-            ...facts,
-            arrow: !!arrow,
-            mark: marked,
-            streak: streak.current,
-            board: irisBoard({
-              move,
-              best: arrow ? before.bestMove : null,
-              reply: after.bestMove,
-            }),
-          }
-        }
-      } else if (engineSlipped(review)) {
-        const id = ++speech.current
-        setState((current) => ({
-          ...current,
-          id,
-          mood: "smug",
-          tag: SLIPPED,
-          line: null,
-          pending: true,
-          streaming: false,
-        }))
-        event = {
-          mover: "engine",
-          rating: review.rating,
-          ...facts,
-          arrow: false,
-          mark: false,
-          streak: 0,
-          // Only their move: the best answer to it would be a hint.
-          board: irisBoard({ move }),
-        }
-      }
+      const mood = moodForPlayerMove(review.rating, move)
+      const wrong =
+        review.rating === "pointless" || review.rating === "mistake" || review.rating === "blunder"
+      const best = wrong && before.bestMove ? parseUciMove(before.bestMove) : null
+      const arrow = best ? { from: best.from as Square, to: best.to as Square } : null
+      const marked = wrong || mood === "impressed"
+      const speaks = worthComment(review.rating, mood)
+      streak.current = wrong ? streak.current + 1 : 0
+      setState({
+        id: speaks ? ++speech.current : speech.current,
+        mood,
+        tag: speaks ? TAGS[review.rating] : null,
+        line: null,
+        pending: speaks,
+        streaming: false,
+        arrow,
+        mark: marked ? { square: move.to, rating: review.rating } : null,
+      })
+      if (!speaks) return
 
-      if (!event) return
-      const face: IrisMood =
-        event.mover === "engine" ? "smug" : moodForPlayerMove(review.rating, move)
+      const event: IrisEvent = {
+        mover: "player",
+        rating: review.rating,
+        ...facts,
+        arrow: !!arrow,
+        mark: marked,
+        streak: streak.current,
+        board: irisBoard({ move, best: arrow ? before.bestMove : null, reply: after.bestMove }),
+      }
       // Her reaction plays the moment the move is rated, while Gemma writes her line.
-      voiceRef.current?.react(face)
+      voiceRef.current?.react(mood)
       const asked = speech.current
-      const tag = event.mover === "engine" ? SLIPPED : TAGS[review.rating]
+      const tag = TAGS[review.rating]
       const latest = () => live() && asked === speech.current
       const line = await apiRef.current.speak(event, (text) => {
         if (latest())
@@ -252,7 +212,7 @@ export function useCoach(input: {
       if (line.trim())
         setHistory((said) => [
           ...said,
-          { ply: count, san: move.san, color: move.color, mood: face, tag, line },
+          { ply: count, san: move.san, color: move.color, mood, tag, line },
         ])
     })().catch(() => {
       if (live()) setState((current) => ({ ...current, pending: false, streaming: false }))
