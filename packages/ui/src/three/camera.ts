@@ -51,7 +51,7 @@ export function boardCamera(viewport: HTMLElement, grid: HTMLElement, fitOnRotat
     camera.projectionMatrix.elements[9] = offset.y * camera.zoom + anchor.y
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
 
-    // Project the same 800px keyboard grid, annotations and coach arrows onto the tabletop.
+    // Project the same 800px keyboard grid and annotations onto the tabletop.
     const css = new T.Matrix4()
       .set(w / 2, 0, 0, w / 2, 0, -h / 2, 0, h / 2, 0, 0, 1, 0, 0, 0, 0, 1)
       .multiply(camera.projectionMatrix)

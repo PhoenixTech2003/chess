@@ -3,9 +3,10 @@ import type { Color } from "chess.js"
 import * as T from "three"
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js"
 
-function texture(size: number) {
+export function texture(width: number, height = width) {
   const canvas = document.createElement("canvas")
-  canvas.width = canvas.height = size
+  canvas.width = width
+  canvas.height = height
   const ctx = canvas.getContext("2d")
   if (!ctx) throw new Error("Cannot create a texture for the chessboard")
   const map = new T.CanvasTexture(canvas)

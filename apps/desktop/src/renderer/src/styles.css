@@ -252,8 +252,15 @@
     color: var(--color-ink-muted);
     margin-top: 4px;
     font-size: 13px;
-    span {
+    span,
+    output {
       margin-right: 12px;
+    }
+    output {
+      color: #ffce6d;
+      font-size: 15px;
+      font-weight: 700;
+      white-space: nowrap;
     }
     button {
       color: #f0d395;
@@ -301,10 +308,6 @@
   }
 }
 :root:has(.board-3d[data-medieval]) {
-  .board-3d {
-    background: url("./assets/felt.svg"), radial-gradient(ellipse at 50% 46%, #26403b, #112322 75%);
-    border-radius: 14px;
-  }
   .play-panel {
     border-radius: 14px;
   }
@@ -313,7 +316,6 @@
     font-variant-numeric: tabular-nums;
   }
   .scene {
-    background: #182426 url("./assets/citadel.svg") right center / cover no-repeat;
     font-family: Georgia, serif;
     font-weight: 500;
     font-size: clamp(28px, 2.5vw, 38px);
@@ -325,9 +327,6 @@
   }
   .board-viewport {
     overflow-clip-margin: 10px;
-  }
-  .board-viewport canvas {
-    filter: drop-shadow(0 6px 6px #03060999);
   }
 }
 :root:has(.board-3d[data-medieval]) [data-slot="iris"] {

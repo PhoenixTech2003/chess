@@ -56,7 +56,7 @@ export function createRating(scene: T.Scene, viewport: HTMLElement) {
   ring.rotation.x = -Math.PI / 2
   scene.add(ring)
 
-  // A screen-facing layer above the projected arrow. The ring stays in the scene.
+  // The badge faces the camera while the ring stays on the board.
   const badge = document.createElement("div")
   badge.setAttribute("role", "img")
   badge.style.cssText = `

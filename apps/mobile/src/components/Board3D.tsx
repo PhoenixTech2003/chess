@@ -41,6 +41,7 @@ export default function Board3D({
   onUnavailable,
   onReady,
 }: Props) {
+  const suggestion = position.arrow && `${position.arrow.from} → ${position.arrow.to}`
   const viewport = useRef<HTMLDivElement>(null)
   const grid = useRef<HTMLDivElement>(null)
   const scene = useRef<ReturnType<typeof createScene> | null>(null)
@@ -79,9 +80,7 @@ export default function Board3D({
         inset: 0,
         display: "flex",
         flexDirection: "column",
-        background: medieval
-          ? "radial-gradient(ellipse at 50% 46%, #26403b, #112322 75%)"
-          : "#1a2130",
+        background: "#1a2130",
         userSelect: "none",
       }}
     >
@@ -112,6 +111,7 @@ export default function Board3D({
         </div>
       </div>
       <div style={{ display: "flex", justifyContent: "center", height: 44 }}>
+        {suggestion && <output aria-label="Suggested move">{suggestion}</output>}
         {cameraCommands.map(([action, label, path]) => (
           <button
             key={action}
@@ -139,14 +139,12 @@ export default function Board3D({
   )
 }
 
-function Annotations({ orientation, targets, pieces, arrow }: Position) {
+function Annotations({ orientation, targets, pieces }: Position) {
   function center(square: Square) {
     const x = (square.charCodeAt(0) - 97) * 100 + 50
     const y = 850 - Number(square[1]) * 100
     return orientation === "w" ? { x, y } : { x: 800 - x, y: 800 - y }
   }
-  const from = arrow && center(arrow.from),
-    to = arrow && center(arrow.to)
   return (
     <svg width="800" height="800" aria-hidden="true">
       {targets?.map((square) => {
@@ -165,24 +163,6 @@ function Annotations({ orientation, targets, pieces, arrow }: Position) {
           />
         )
       })}
-      {from && to && (
-        <g opacity=".9">
-          <defs>
-            <marker id="tip" markerWidth="3" markerHeight="3" refX="2.8" refY="1.5" orient="auto">
-              <path d="M0 0L3 1.5L0 3Z" fill="#ffbe42" />
-            </marker>
-          </defs>
-          <line
-            x1={from.x}
-            y1={from.y}
-            x2={to.x}
-            y2={to.y}
-            stroke="#ffbe42"
-            strokeWidth={16}
-            markerEnd="url(#tip)"
-          />
-        </g>
-      )}
     </svg>
   )
 }
@@ -190,6 +170,13 @@ function Annotations({ orientation, targets, pieces, arrow }: Position) {
 const css = `
 body { margin: 0; overflow: hidden; }
 canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+output {
+  align-self: center;
+  padding-inline: 6px;
+  color: #ffce6d;
+  font: 700 14px system-ui, sans-serif;
+  white-space: nowrap;
+}
 button {
   border: 0;
   color: #f0d395;

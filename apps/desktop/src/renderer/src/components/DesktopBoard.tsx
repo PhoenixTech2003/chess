@@ -62,9 +62,15 @@ export function DesktopBoard({
       </div>
       {in3D && (
         <div className="camera-bar">
-          <span title="Shift-drag anywhere to orbit, including over pieces">
-            Drag to orbit · Scroll to zoom
-          </span>
+          {props.arrow ? (
+            <output aria-label="Suggested move">
+              {props.arrow.from} → {props.arrow.to}
+            </output>
+          ) : (
+            <span title="Shift-drag anywhere to orbit, including over pieces">
+              Drag to orbit · Scroll to zoom
+            </span>
+          )}
           {commands.map(([command, name, path]) => (
             <Button
               key={command}

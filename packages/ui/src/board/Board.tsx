@@ -148,7 +148,7 @@ export function Board({
         </div>
       )}
       {notes.drawings}
-      <BoardDrawings arrow={arrow} mark={projected ? null : mark} orientation={orientation} />
+      {!projected && <BoardDrawings arrow={arrow} mark={mark} orientation={orientation} />}
     </div>
   )
 }

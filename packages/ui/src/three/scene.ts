@@ -3,6 +3,7 @@ import type { Square } from "chess.js"
 import * as T from "three"
 import type { BoardProps } from "../board/Board"
 import { animateFigure, type Figure, flightTime, moveEvent } from "./animation"
+import { createMoveArrow } from "./arrow"
 import { boardCamera, center } from "./camera"
 import { createCharacters } from "./characters"
 import { createImpact } from "./impact"
@@ -67,6 +68,7 @@ export function createScene(viewport: HTMLDivElement, grid: HTMLDivElement, fitO
   let departing: Figure | undefined
   const characters = createCharacters(renderer)
   const impact = createImpact(scene)
+  const arrow = createMoveArrow(scene)
   const rating = createRating(scene, viewport)
   const focus = new T.Vector3()
   let frame = 0
@@ -231,6 +233,7 @@ export function createScene(viewport: HTMLDivElement, grid: HTMLDivElement, fitO
       }
       if (piece.square === props.mark?.square) rated = figures.get(piece.id)
     }
+    arrow.update(props)
     rating.update(props.mark, props.orientation, rated, motion.matches)
     if (medieval && event && !motion.matches) {
       const point = center(event.piece.square, props.orientation)
@@ -417,6 +420,7 @@ export function createScene(viewport: HTMLDivElement, grid: HTMLDivElement, fitO
       clearInterval(idleTimer)
       characters.dispose()
       impact.dispose()
+      arrow.dispose()
       rating.dispose()
       models.dispose()
       table.dispose()

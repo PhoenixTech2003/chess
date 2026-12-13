@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import { SQUARES } from "chess.js"
 import { Matrix4, Mesh, Vector3 } from "three"
+import { arrowPath } from "../src/three/arrow"
 import { boardCamera, center } from "../src/three/camera"
 import { ratingPlacement } from "../src/three/rating"
 
@@ -140,4 +141,31 @@ test("ratings avoid a nearby piece and disappear when zoomed off screen", () => 
   expect(ratingPlacement(view.camera, viewport, base, 1, [{ mesh }])?.side).toBe(-1)
   view.magnify(1.65)
   expect(ratingPlacement(view.camera, viewport, center("h1", "w"), 1, [])).toBeNull()
+})
+
+test("gold arrows end inside the indicated square from either side, stopping at a capture's base", () => {
+  const { view, viewport } = setup()
+  for (const side of ["w", "b"] as const) {
+    for (const arrow of [
+      { from: "e4", to: "e5" },
+      { from: "h8", to: "a1" },
+      { from: "f3", to: "d4" },
+      { from: "a6", to: "h6" },
+    ] as const) {
+      for (const occupied of [false, true]) {
+        const { start, end, angle, length } = arrowPath(arrow, side, occupied)
+        const tip = new Vector3(length, 0, 0).applyAxisAngle(new Vector3(0, 1, 0), angle).add(start)
+        expect(tip.distanceTo(end)).toBeCloseTo(occupied ? 0.36 : 0)
+        for (const pitch of [-500, 500]) {
+          view.rotate(170, pitch)
+          const p = tip.clone().project(view.camera)
+          const event = {
+            clientX: 84 + ((p.x + 1) * viewport.clientWidth) / 2,
+            clientY: 160 + ((1 - p.y) * viewport.clientHeight) / 2,
+          } as PointerEvent
+          expect(view.pick(event, side).square).toBe(arrow.to)
+        }
+      }
+    }
+  }
 })
