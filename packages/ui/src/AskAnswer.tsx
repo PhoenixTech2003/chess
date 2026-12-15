@@ -6,10 +6,10 @@ import {
   scoreWords,
   trackPieces,
 } from "@chess/game"
-import { Button } from "@ui-sdk/react/button"
 import { Chess, type Color, type Square } from "chess.js"
 import { useMemo, useState } from "react"
 import { Streamdown } from "streamdown"
+import { BoardDialog, BoardSteps } from "./BoardDialog"
 import { Board } from "./board/Board"
 
 export type AskAnswerProps = {
@@ -99,68 +99,42 @@ export function LineBoard({ line, orientation }: { line: AskLine; orientation: C
     return (king?.square ?? null) as Square | null
   }, [last, positions, step])
 
+  const title = `${KIND_TITLE[line.kind]} [${line.label}]`
+  const description = last
+    ? moveWords(last)
+    : next
+      ? `Next: ${moveWords(next)}`
+      : "No moves in this line."
+  const navigation = { at: step, total: moves.length, go: setStep }
+  const board = (
+    <Board
+      pieces={positions[step] ?? []}
+      orientation={orientation}
+      label={`Line ${line.label}, after ${step} of ${moves.length} moves`}
+      showCoordinates
+      lastMove={last ? [last.from, last.to] : null}
+      arrow={next ? { from: next.from, to: next.to } : null}
+      check={check}
+    />
+  )
   return (
     <figure className="m-0 flex flex-col gap-2 rounded-xl border border-line bg-ground p-2">
-      <figcaption className="flex items-baseline justify-between gap-2 px-1 text-[13px]">
-        <span className="font-bold">
-          {KIND_TITLE[line.kind]} [{line.label}]
+      <figcaption className="flex items-center gap-2 pl-1 text-[13px]">
+        <span className="font-bold">{title}</span>
+        <span className="ml-auto text-right text-ink-faint first-letter:uppercase">
+          {scoreWords(line.score)}
         </span>
-        <span className="text-ink-faint first-letter:uppercase">{scoreWords(line.score)}</span>
+        <BoardDialog title={title} description={description} navigation={navigation}>
+          {board}
+        </BoardDialog>
       </figcaption>
       <div inert className="overflow-hidden rounded-lg">
-        <Board
-          pieces={positions[step] ?? []}
-          orientation={orientation}
-          label={`Line ${line.label}, after ${step} of ${moves.length} moves`}
-          showCoordinates
-          lastMove={last ? [last.from, last.to] : null}
-          arrow={next ? { from: next.from, to: next.to } : null}
-          check={check}
-        />
+        {board}
       </div>
       <p aria-live="polite" className="m-0 min-h-[2lh] px-1 text-[13px] leading-snug text-ink-soft">
-        {last ? moveWords(last) : next ? `Next: ${moveWords(next)}` : "No moves in this line."}
+        {description}
       </p>
-      <div className="flex items-center gap-1">
-        <Button
-          aria-label="First move"
-          onClick={() => setStep(0)}
-          disabled={step === 0}
-          className={STEP_BUTTON}
-        >
-          ⏮
-        </Button>
-        <Button
-          aria-label="Previous move"
-          onClick={() => setStep(step - 1)}
-          disabled={step === 0}
-          className={STEP_BUTTON}
-        >
-          ◀
-        </Button>
-        <span className="flex-1 text-center text-[13px] tabular-nums text-ink-faint">
-          {step} / {moves.length}
-        </span>
-        <Button
-          aria-label="Next move"
-          onClick={() => setStep(step + 1)}
-          disabled={step >= moves.length}
-          className={STEP_BUTTON}
-        >
-          ▶
-        </Button>
-        <Button
-          aria-label="Last move"
-          onClick={() => setStep(moves.length)}
-          disabled={step >= moves.length}
-          className={STEP_BUTTON}
-        >
-          ⏭
-        </Button>
-      </div>
+      <BoardSteps navigation={navigation} inlineTitle={title} />
     </figure>
   )
 }
-
-const STEP_BUTTON =
-  "inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-[13px] text-ink-soft hover:bg-hover hover:text-ink disabled:opacity-40"

@@ -226,7 +226,7 @@ export function usePuzzle(
       expected: !looking && status === "solving" ? expected : undefined,
     },
     /** Where the board is in the moves played: `at` of `total`, and whether that's live. */
-    moves: { at, total, looking },
+    moves: { at, total, looking, go },
     back: () => go(at - 1),
     forward: () => go(at + 1),
     toLive: () => setView(null),

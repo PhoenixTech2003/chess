@@ -369,10 +369,7 @@ export function PuzzleRunScreen({
               replay: game.moves.looking,
               exercise: game.exercise,
             }}
-            navigation={{
-              previous: game.moves.at > 0 ? game.back : undefined,
-              next: game.moves.looking ? game.forward : undefined,
-            }}
+            navigation={game.moves}
           />
         )}
         {(!asking || error || !puzzle) && (

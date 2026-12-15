@@ -82,7 +82,8 @@ export function GameScreen({ setup }: { setup: GameSetup }) {
 
   useEffect(() => {
     function key(event: KeyboardEvent) {
-      if (event.target instanceof Element && event.target.closest('[role="menu"]')) return
+      if (event.target instanceof Element && event.target.closest('[role="menu"], [role="dialog"]'))
+        return
       if (
         event.defaultPrevented ||
         event.metaKey ||
@@ -212,10 +213,7 @@ export function GameScreen({ setup }: { setup: GameSetup }) {
             rating: live ? coach.mark?.rating : undefined,
           }}
           mood={coach.mood}
-          navigation={{
-            previous: ply > 0 ? () => seek(ply - 1) : undefined,
-            next: !live ? () => seek(ply + 1) : undefined,
-          }}
+          navigation={{ at: ply, total: length, go: seek }}
         />
         {game.outcome ? (
           <ResultPanel game={game} outcome={game.outcome} savedId={savedId} />

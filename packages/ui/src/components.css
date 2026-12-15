@@ -1,5 +1,20 @@
 @import "streamdown/styles.css";
 
+/* Leave room for the title, caption and controls, and open left of the chat panel. */
+.floating-board {
+  --float-w: min(620px, 100vw - 32px, 100vh - 184px);
+  --float-h: calc(var(--float-w) + 152px);
+  --float-x: calc((100vw - var(--float-w) - min(34vw, 440px)) / 2);
+  --float-y: calc((100vh - var(--float-h)) / 2);
+}
+
+.floating-moves {
+  --float-w: min(520px, 100vw - 32px);
+  --float-h: min(640px, 100vh - 112px);
+  --float-x: calc(100vw - var(--float-w) - 492px);
+  --float-y: 96px;
+}
+
 /* Board colour schemes, picked with data-board-theme on any ancestor. */
 [data-board-theme="twilight"] {
   --sq-light: #e5e0f1;

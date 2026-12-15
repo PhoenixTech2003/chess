@@ -7,7 +7,14 @@ import {
   type TrackedPiece,
   trackPieces,
 } from "@chess/game"
-import { AskAnswer, Board, Iris } from "@chess/ui"
+import {
+  AskAnswer,
+  Board,
+  BoardDialog,
+  type BoardNavigation,
+  type BoardProps,
+  Iris,
+} from "@chess/ui"
 import { Button } from "@ui-sdk/react/button"
 import { Input } from "@ui-sdk/react/input"
 import { Chess, type Square } from "chess.js"
@@ -64,7 +71,7 @@ export function AskPanel({
   onClose: () => void
   position: AskPosition
   mood: IrisMood
-  navigation?: { previous?: () => void; next?: () => void }
+  navigation: BoardNavigation
 }) {
   const { fen, mode, selected, exercise, orientation = "w" } = position
   const at = `${mode}:${fen}:${position.recent?.moves.join(" ")}`
@@ -153,13 +160,31 @@ export function AskPanel({
     "What is the threat?",
   ]
 
+  const status = board.isCheckmate()
+    ? "Checkmate"
+    : board.isStalemate()
+      ? "Stalemate"
+      : `${board.turn() === "w" ? "White" : "Black"} to move`
+  const preview: BoardProps = {
+    pieces,
+    orientation,
+    label: "Current position",
+    lastMove: move ? [move.from, move.to] : null,
+    selected,
+    arrow: position.arrow,
+    notes: position.notes,
+    targets: piece?.moves.map((move) => move.to),
+    check: board.inCheck()
+      ? pieces.find((p) => p.type === "k" && p.color === board.turn())?.square
+      : null,
+  }
   return (
     <section
       aria-label="Ask Iris"
       hidden={!open}
       className="min-h-0 flex-1 flex-col gap-3 [&:not([hidden])]:flex"
       onKeyDown={(event) => {
-        if (event.key === "Escape") {
+        if (event.key === "Escape" && !(event.target as Element).closest('[role="dialog"]')) {
           event.preventDefault()
           onClose()
         }
@@ -171,21 +196,21 @@ export function AskPanel({
         </Button>
         <Iris mood={busy ? "thinking" : mood} size={44} className="shrink-0" />
         <h2 className="m-0 ml-1 flex-1 text-[17px] font-bold">Ask Iris</h2>
-        {navigation && (
+        {navigation.total > 0 && (
           <>
             <Button
               aria-label="Previous position"
               className={toolButton}
-              disabled={!navigation.previous}
-              onClick={navigation.previous}
+              disabled={navigation.at === 0}
+              onClick={() => navigation.go(navigation.at - 1)}
             >
               <Icon path="m15 18-6-6 6-6" />
             </Button>
             <Button
               aria-label="Next position"
               className={toolButton}
-              disabled={!navigation.next}
-              onClick={navigation.next}
+              disabled={navigation.at === navigation.total}
+              onClick={() => navigation.go(navigation.at + 1)}
             >
               <Icon path="m9 18 6-6-6-6" />
             </Button>
@@ -195,35 +220,24 @@ export function AskPanel({
       {open && (
         <div className="flex shrink-0 items-center gap-3 rounded-xl border border-line bg-well p-2">
           <div inert className="w-[clamp(80px,14vh,120px)] shrink-0 overflow-hidden rounded-md">
-            <Board
-              pieces={pieces}
-              orientation={orientation}
-              label="Current position"
-              showCoordinates={false}
-              lastMove={move ? [move.from, move.to] : null}
-              selected={selected}
-              arrow={position.arrow}
-              notes={position.notes}
-              targets={piece?.moves.map((move) => move.to)}
-              check={
-                board.inCheck()
-                  ? pieces.find((p) => p.type === "k" && p.color === board.turn())?.square
-                  : null
-              }
-            />
+            <Board {...preview} showCoordinates={false} />
           </div>
-          <div aria-live="polite" className="flex min-w-0 flex-col gap-1 text-sm text-ink-soft">
+          <div
+            aria-live="polite"
+            className="flex min-w-0 flex-1 flex-col gap-1 text-sm text-ink-soft"
+          >
             <strong className="text-ink">{activity}</strong>
-            <span>
-              {board.isCheckmate()
-                ? "Checkmate"
-                : board.isStalemate()
-                  ? "Stalemate"
-                  : `${board.turn() === "w" ? "White" : "Black"} to move`}
-            </span>
+            <span>{status}</span>
             {label && <span>After {label}</span>}
             {piece && <span className="font-semibold text-brass">{piece.name}</span>}
           </div>
+          <BoardDialog
+            title="Current position"
+            description={`${about} · ${status}`}
+            navigation={navigation}
+          >
+            <Board {...preview} />
+          </BoardDialog>
         </div>
       )}
       <div className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2 [scrollbar-width:thin]">
@@ -247,7 +261,7 @@ export function AskPanel({
             </ul>
           </div>
         ) : (
-          <ol className="m-0 flex list-none flex-col gap-5 p-0 pb-1">
+          <ol key={at} className="m-0 flex list-none flex-col gap-5 p-0 pb-1">
             {turns.map((turn, i) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: turns are only ever appended
               <li key={i} className="flex flex-col gap-2">

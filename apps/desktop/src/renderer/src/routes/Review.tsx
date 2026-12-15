@@ -22,7 +22,7 @@ import {
   winPercent,
 } from "@chess/game"
 import type { GameRow } from "@chess/sync"
-import { CoachPanel, type CoachTag } from "@chess/ui"
+import { CoachPanel, type CoachTag, FloatingDialogContent } from "@chess/ui"
 import { type ObservableParam, syncState } from "@legendapp/state"
 import { useValue } from "@legendapp/state/react"
 import { Link, useNavigate } from "@tanstack/react-router"
@@ -36,7 +36,7 @@ import {
   AlertDialogTrigger,
 } from "@ui-sdk/react/alert-dialog"
 import { Button } from "@ui-sdk/react/button"
-import { Dialog, DialogContent, DialogTitle } from "@ui-sdk/react/dialog"
+import { Dialog } from "@ui-sdk/react/dialog"
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs"
 import { toast } from "@ui-sdk/react/toast"
 import { Chess, type Color, type Move, type Square } from "chess.js"
@@ -599,6 +599,7 @@ function ReviewBody({
               ? {
                   ...retry.position,
                   mode: "retry",
+                  replay: retry.moves.looking,
                   notes,
                   you: player ?? retry.solver,
                   orientation: player ?? retry.solver,
@@ -618,14 +619,7 @@ function ReviewBody({
                   arrow,
                 }
           }
-          navigation={
-            retry
-              ? undefined
-              : {
-                  previous: ply > 0 ? () => go.current(ply - 1) : undefined,
-                  next: ply < last ? () => go.current(ply + 1) : undefined,
-                }
-          }
+          navigation={retry?.moves ?? { at: ply, total: last, go: go.current }}
         />
         <div hidden={asking} className="min-h-0 flex-1 flex-col gap-4 [&:not([hidden])]:flex">
           <div className="flex gap-2">
@@ -697,16 +691,27 @@ function ReviewBody({
             />
           )}
         </div>
-        <FloatingMoves open={floating} onClose={() => setFloating(false)}>
-          <MovesPanel
-            moves={moves}
-            review={visible ?? null}
-            keys={keys}
-            ply={ply}
-            onPick={go.current}
-            large
-          />
-        </FloatingMoves>
+        <Dialog
+          open={floating}
+          onOpenChange={setFloating}
+          modal={false}
+          closeOnOutsidePress={false}
+        >
+          <FloatingDialogContent
+            title="Moves"
+            closeLabel="Put the moves back in the sidebar"
+            className="floating-moves"
+          >
+            <MovesPanel
+              moves={moves}
+              review={visible ?? null}
+              keys={keys}
+              ply={ply}
+              onPick={go.current}
+              large
+            />
+          </FloatingDialogContent>
+        </Dialog>
       </aside>
     </div>
   )
@@ -1001,79 +1006,6 @@ const moveLabel = (move: Move, ply: number) =>
   `${Math.ceil(ply / 2)}${move.color === "w" ? "." : "..."} ${move.san}`
 
 const MAXIMISE = "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"
-const RESTORE = "M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"
-const FLOAT = { width: 520, height: 640, margin: 16 }
-
-/**
- * The moves in a window that floats over the page. It isn't modal: the board, the arrow keys and
- * the rest of the review keep working while it's open. Drag it by its title bar.
- */
-function FloatingMoves({
-  open,
-  onClose,
-  children,
-}: {
-  open: boolean
-  onClose: () => void
-  children: React.ReactNode
-}) {
-  const [at, setAt] = useState<{ x: number; y: number } | null>(null)
-  const grab = useRef<{ dx: number; dy: number } | null>(null)
-  // It opens over the board, left of the sidebar, where it was last left.
-  const place = at ?? {
-    x: Math.max(FLOAT.margin, window.innerWidth - 460 - FLOAT.width - FLOAT.margin * 2),
-    y: 96,
-  }
-  const clamp = (x: number, y: number) => ({
-    x: Math.min(Math.max(FLOAT.margin, x), window.innerWidth - 160),
-    y: Math.min(Math.max(FLOAT.margin, y), window.innerHeight - 64),
-  })
-
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) onClose()
-      }}
-      modal={false}
-      closeOnOutsidePress={false}
-    >
-      <DialogContent
-        style={{ left: place.x, top: place.y }}
-        className="popup fixed z-50 m-0 flex h-[min(640px,calc(100vh-112px))] w-[min(520px,calc(100vw-32px))] flex-col gap-2 rounded-2xl border border-line-strong bg-panel p-3 text-ink shadow-2xl"
-      >
-        <div
-          className="flex cursor-grab touch-none items-center gap-2 select-none active:cursor-grabbing"
-          onPointerDown={(event) => {
-            if ((event.target as Element).closest("button")) return
-            event.currentTarget.setPointerCapture(event.pointerId)
-            grab.current = { dx: event.clientX - place.x, dy: event.clientY - place.y }
-          }}
-          onPointerMove={(event) => {
-            if (grab.current) {
-              setAt(clamp(event.clientX - grab.current.dx, event.clientY - grab.current.dy))
-            }
-          }}
-          onPointerUp={() => {
-            grab.current = null
-          }}
-        >
-          <DialogTitle className="m-0 flex-1 pl-2 text-[17px] font-bold">Moves</DialogTitle>
-          <Button
-            aria-label="Put the moves back in the sidebar"
-            title="Put back in the sidebar"
-            onClick={onClose}
-            className="flex size-10 items-center justify-center rounded-lg text-ink-muted hover:bg-hover hover:text-ink"
-          >
-            <Icon path={RESTORE} size={18} />
-          </Button>
-        </div>
-        {children}
-      </DialogContent>
-    </Dialog>
-  )
-}
-
 /** The moves and the key moments share the rest of the panel's height, as two tabs; only the
  * list inside scrolls. */
 function MovesPanel({
