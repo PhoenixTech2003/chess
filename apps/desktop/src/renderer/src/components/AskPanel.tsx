@@ -1,55 +1,117 @@
-import { type AskUpdate, asksAboutMove } from "@chess/game"
-import { AskAnswer } from "@chess/ui"
+import {
+  type AskPosition,
+  type AskUpdate,
+  type IrisMood,
+  recentMoves,
+  selectedPiece,
+  type TrackedPiece,
+  trackPieces,
+} from "@chess/game"
+import { AskAnswer, Board, Iris } from "@chess/ui"
 import { Button } from "@ui-sdk/react/button"
 import { Input } from "@ui-sdk/react/input"
-import type { Color, Move } from "chess.js"
-import { useEffect, useRef, useState } from "react"
+import { Chess, type Square } from "chess.js"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Icon, toolButton } from "./AppHeader"
 
 type Turn = { question: string; about: string; update: AskUpdate | null; failed: boolean }
 
-/**
- * Ask Iris about the position on the board. Stockfish works out the lines; she only explains
- * them, and each line she mentions is drawn on a small board. The chat is kept per move, so
- * going back to a move shows what was asked there.
- */
+export function AskButton({ onClick }: { onClick: () => void }) {
+  return (
+    <Button
+      onClick={onClick}
+      className="inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-[10px] border border-line-strong px-3 text-[15px] font-semibold text-ink-soft hover:bg-hover hover:text-ink"
+    >
+      <Icon path="M4 5h16v11H10l-5 4v-4H4z" />
+      Ask Iris about this position
+    </Button>
+  )
+}
+
+export function usePieceInspection(pieces: readonly TrackedPiece[]) {
+  const [selection, setSelection] = useState<{
+    pieces: readonly TrackedPiece[]
+    square: Square
+  } | null>(null)
+  const selected = selection?.pieces === pieces ? selection.square : null
+  if (selection && selection.pieces !== pieces) setSelection(null)
+  function inspect(square: Square) {
+    setSelection(
+      selected !== square && pieces.some((piece) => piece.square === square)
+        ? { pieces, square }
+        : null,
+    )
+  }
+  return { selected, inspect }
+}
+
+const activities = {
+  review: "Review",
+  retry: "Find a better move",
+  game: "In play",
+  puzzle: "Puzzle",
+}
+const backTo = { review: "review", retry: "review", game: "game", puzzle: "puzzle" }
+
 export function AskPanel({
-  ply,
-  fen,
-  move,
-  label,
-  you,
+  open,
+  onClose,
+  position,
+  mood,
+  navigation,
 }: {
-  ply: number
-  /** The position on the board. */
-  fen: string
-  /** The move that led to it, when there is one. */
-  move: Move | null
-  /** That move as the move list shows it, like "12. Nxe5". */
-  label: string | null
-  you: Color | null
+  open: boolean
+  onClose: () => void
+  position: AskPosition
+  mood: IrisMood
+  navigation?: { previous?: () => void; next?: () => void }
 }) {
-  const [chats, setChats] = useState<Record<number, Turn[]>>({})
+  const { fen, mode, selected, exercise, orientation = "w" } = position
+  const at = `${mode}:${fen}:${position.recent?.moves.join(" ")}`
+  const [chats, setChats] = useState<Record<string, Turn[]>>({})
+  const board = useMemo(() => new Chess(fen), [fen])
+  const pieces = useMemo(() => trackPieces(board), [board])
+  const piece = useMemo(() => selectedPiece({ fen, selected }), [fen, selected])
+  const { recent } = position
+  const move = useMemo(
+    () => (recent ? recentMoves({ mode, fen, recent }).at(-1) : null),
+    [mode, fen, recent],
+  )
+  const label = move
+    ? `${move.before.split(" ")[5]}${move.color === "w" ? "." : "..."} ${move.san}`
+    : null
+  const activity = position.replay
+    ? "Replay"
+    : exercise?.status === "solved"
+      ? "Solved"
+      : exercise?.status === "finished"
+        ? "Finished"
+        : activities[mode]
+  const about = [activity, label && `after ${label}`, piece?.name].filter(Boolean).join(" · ")
   const [text, setText] = useState("")
-  const [busy, setBusy] = useState(false)
+  const input = useRef<HTMLInputElement>(null)
   const end = useRef<HTMLDivElement>(null)
-  const turns = chats[ply] ?? []
+  const turns = chats[at] ?? []
+
+  useEffect(() => {
+    if (open) input.current?.focus()
+  }, [open])
 
   const last = turns.at(-1)
+  const busy = !!last && !last.failed && !last.update?.done
   // biome-ignore lint/correctness/useExhaustiveDependencies: follows the answer as it grows
   useEffect(() => {
-    end.current?.scrollIntoView({ block: "end" })
-  }, [last?.update?.text, turns.length])
+    if (open && turns.length) end.current?.scrollIntoView({ block: "end" })
+  }, [last?.update?.text, turns.length, at, open])
 
   async function ask(question: string) {
     if (busy || !question.trim()) return
-    const aboutMove = !!move && asksAboutMove(question)
-    const at = ply
     const index = turns.length
     const history = turns.flatMap((turn) =>
-      turn.update?.done ? [{ question: turn.question, answer: turn.update.text }] : [],
+      turn.about === about && turn.update?.done
+        ? [{ question: turn.question, answer: turn.update.text }]
+        : [],
     )
-    const about = aboutMove && label ? `About ${label}` : "About this position"
     const put = (patch: Partial<Turn>) =>
       setChats((all) => {
         const list = [...(all[at] ?? [])]
@@ -62,82 +124,152 @@ export function AskPanel({
       [at]: [...(all[at] ?? []), { question, about, update: null, failed: false }],
     }))
     setText("")
-    setBusy(true)
     try {
       const final = await window.api.coach.ask(
         {
-          fen: aboutMove && move ? move.before : fen,
-          played: aboutMove && move ? move.lan : null,
-          you,
+          ...position,
           question,
-          history,
+          history: history.slice(-2),
         },
         (update) => put({ update }),
       )
       put({ update: final })
     } catch {
       put({ failed: true })
-    } finally {
-      setBusy(false)
     }
   }
 
   const suggestions = [
-    ...(move ? ["Why was this move good or bad?"] : []),
+    ...(piece ? ["What can this piece do?"] : []),
+    ...(exercise?.attempt ? ["Why was my last try wrong?"] : []),
+    ...(exercise?.expected ? ["Can I have a hint?"] : []),
+    ...(mode === "retry" && exercise?.original
+      ? ["Why was my original move bad?"]
+      : move
+        ? [`Why was ${label} good or bad?`]
+        : []),
     "What's the best move here, and why?",
     "Is there a checkmate?",
     "What is the threat?",
   ]
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2 [scrollbar-width:thin]">
+    <section
+      aria-label="Ask Iris"
+      hidden={!open}
+      className="min-h-0 flex-1 flex-col gap-3 [&:not([hidden])]:flex"
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.preventDefault()
+          onClose()
+        }
+      }}
+    >
+      <div className="flex shrink-0 items-center gap-1">
+        <Button aria-label={`Back to the ${backTo[mode]}`} className={toolButton} onClick={onClose}>
+          <Icon path="m15 18-6-6 6-6" />
+        </Button>
+        <Iris mood={busy ? "thinking" : mood} size={44} className="shrink-0" />
+        <h2 className="m-0 ml-1 flex-1 text-[17px] font-bold">Ask Iris</h2>
+        {navigation && (
+          <>
+            <Button
+              aria-label="Previous position"
+              className={toolButton}
+              disabled={!navigation.previous}
+              onClick={navigation.previous}
+            >
+              <Icon path="m15 18-6-6 6-6" />
+            </Button>
+            <Button
+              aria-label="Next position"
+              className={toolButton}
+              disabled={!navigation.next}
+              onClick={navigation.next}
+            >
+              <Icon path="m9 18 6-6-6-6" />
+            </Button>
+          </>
+        )}
+      </div>
+      {open && (
+        <div className="flex shrink-0 items-center gap-3 rounded-xl border border-line bg-well p-2">
+          <div inert className="w-[clamp(80px,14vh,120px)] shrink-0 overflow-hidden rounded-md">
+            <Board
+              pieces={pieces}
+              orientation={orientation}
+              label="Current position"
+              showCoordinates={false}
+              lastMove={move ? [move.from, move.to] : null}
+              selected={selected}
+              arrow={position.arrow}
+              notes={position.notes}
+              targets={piece?.moves.map((move) => move.to)}
+              check={
+                board.inCheck()
+                  ? pieces.find((p) => p.type === "k" && p.color === board.turn())?.square
+                  : null
+              }
+            />
+          </div>
+          <div aria-live="polite" className="flex min-w-0 flex-col gap-1 text-sm text-ink-soft">
+            <strong className="text-ink">{activity}</strong>
+            <span>
+              {board.isCheckmate()
+                ? "Checkmate"
+                : board.isStalemate()
+                  ? "Stalemate"
+                  : `${board.turn() === "w" ? "White" : "Black"} to move`}
+            </span>
+            {label && <span>After {label}</span>}
+            {piece && <span className="font-semibold text-brass">{piece.name}</span>}
+          </div>
+        </div>
+      )}
+      <div className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2 [scrollbar-width:thin]">
         {turns.length === 0 ? (
-          <div className="flex flex-col gap-2 px-1 py-2">
-            <p className="m-0 text-[15px] text-ink-faint">
-              Ask about this position. Stockfish works out the moves, and I explain them.
+          <div className="flex flex-col gap-4 pt-2">
+            <p className="m-0 text-[15px] leading-[1.45] text-ink-soft">
+              Select a piece on the board to ask about it, or ask me about the whole position.
             </p>
-            <div className="flex flex-wrap gap-1.5">
+            <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
               {suggestions.map((suggestion) => (
-                <Button
-                  key={suggestion}
-                  onClick={() => ask(suggestion)}
-                  disabled={busy}
-                  className="min-h-9 rounded-full border border-line-strong px-3 text-[13px] font-semibold text-ink-soft hover:bg-hover hover:text-ink disabled:opacity-40"
-                >
-                  {suggestion}
-                </Button>
+                <li key={suggestion}>
+                  <Button
+                    onClick={() => ask(suggestion)}
+                    disabled={busy}
+                    className="flex min-h-11 w-full items-center rounded-xl border border-line px-4 text-left text-[15px] font-semibold text-ink-soft hover:border-line-strong hover:bg-hover hover:text-ink disabled:opacity-40"
+                  >
+                    {suggestion}
+                  </Button>
+                </li>
               ))}
-            </div>
+            </ul>
           </div>
         ) : (
-          <ol className="m-0 flex list-none flex-col gap-4 p-0 py-2">
+          <ol className="m-0 flex list-none flex-col gap-5 p-0 pb-1">
             {turns.map((turn, i) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: turns are only ever appended
               <li key={i} className="flex flex-col gap-2">
-                <p className="m-0 self-end rounded-xl bg-hover px-3 py-2 text-[15px]">
+                <p className="m-0 max-w-[85%] self-end rounded-2xl rounded-br-md bg-hover px-3.5 py-2 text-[15px]">
                   {turn.question}
                 </p>
-                <span className="px-1 text-[12px] text-ink-dim">{turn.about}</span>
+                <span className="text-[12px] text-ink-dim">{turn.about}</span>
                 {turn.failed ? (
-                  <p role="alert" className="m-0 px-1 text-[15px] text-danger">
-                    Stockfish couldn't look at that. Try again in a moment.
+                  <p role="alert" className="m-0 text-[15px] text-danger">
+                    Sorry, I lost my train of thought. Ask me again?
                   </p>
-                ) : !turn.update ? (
-                  <p className="m-0 px-1 text-[15px] text-ink-faint">Stockfish is thinking…</p>
+                ) : turn.update?.text ? (
+                  <AskAnswer
+                    text={turn.update.text}
+                    lines={turn.update.lines}
+                    streaming={!turn.update.done}
+                    orientation={orientation}
+                  />
                 ) : (
-                  <div className="px-1">
-                    {turn.update.text ? (
-                      <AskAnswer
-                        text={turn.update.text}
-                        lines={turn.update.lines}
-                        streaming={!turn.update.done}
-                        orientation={you ?? "w"}
-                      />
-                    ) : (
-                      <p className="m-0 text-[15px] text-ink-faint">Iris is reading the lines…</p>
-                    )}
-                  </div>
+                  <p className="m-0 text-[15px] text-ink-faint">
+                    {turn.update ? "Hmm, let me explain…" : "Let me look at this…"}
+                  </p>
                 )}
               </li>
             ))}
@@ -146,21 +278,22 @@ export function AskPanel({
         <div ref={end} />
       </div>
       <form
-        className="shrink-0 p-2"
+        className="shrink-0"
         onSubmit={(event) => {
           event.preventDefault()
           ask(text)
         }}
       >
-        <div className="flex h-11 items-center gap-2 rounded-xl border border-line-strong bg-ground pr-1 pl-3 focus-within:border-brass">
+        <div className="flex h-12 items-center gap-2 rounded-xl border border-line-strong bg-well pr-1 pl-4 focus-within:border-brass">
           <Input
+            ref={input}
             aria-label="Ask Iris about this position"
-            placeholder="Ask about this position…"
+            placeholder={busy ? "Iris is answering…" : "Ask about this position…"}
             value={text}
             onValueChange={setText}
             maxLength={500}
             autoComplete="off"
-            className="min-w-0 flex-1 text-sm text-ink outline-none placeholder:text-ink-dim"
+            className="min-w-0 flex-1 text-[15px] text-ink outline-none placeholder:text-ink-dim"
           />
           <Button
             type="submit"
@@ -172,6 +305,6 @@ export function AskPanel({
           </Button>
         </div>
       </form>
-    </div>
+    </section>
   )
 }

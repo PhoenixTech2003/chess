@@ -1,6 +1,8 @@
 import type { Chess } from "chess.js"
 import { type Color, type Move, type PieceSymbol, SQUARES, type Square } from "chess.js"
 
+export type BoardNote = { from: Square; to: Square }
+
 /** A piece with an id that stays the same as it moves, so the board can animate it. */
 export type TrackedPiece = { id: string; color: Color; type: PieceSymbol; square: Square }
 

@@ -1,8 +1,14 @@
-import { type MoveRating, RATING_COLORS, RATING_MARK, type TrackedPiece } from "@chess/game"
+import {
+  type BoardNote,
+  type MoveRating,
+  RATING_COLORS,
+  RATING_MARK,
+  type TrackedPiece,
+} from "@chess/game"
 import { createParts } from "@ui-sdk/react/primitive"
 import type { Color, PieceSymbol, Square } from "chess.js"
 import { AnimatePresence, motion, type PanInfo, useMotionValue } from "motion/react"
-import { type PointerEvent, useMemo, useRef, useState } from "react"
+import { type PointerEvent, useEffect, useMemo, useRef, useState } from "react"
 import { ChessPiece } from "./ChessPiece"
 import { chessboard } from "./chessboard"
 
@@ -46,6 +52,8 @@ export type BoardProps = {
   canDrag?: (piece: TrackedPiece) => boolean
   onSquarePress?: (square: Square) => void
   onPieceDrop?: (from: Square, to: Square) => void
+  notes?: readonly BoardNote[]
+  onNotesChange?: (notes: readonly BoardNote[]) => void
   className?: string
 }
 
@@ -68,11 +76,13 @@ export function Board({
   canDrag,
   onSquarePress,
   onPieceDrop,
+  notes: previewNotes,
+  onNotesChange,
   className,
 }: BoardProps) {
   const bySquare = useMemo(() => new Map(pieces.map((piece) => [piece.square, piece])), [pieces])
 
-  const notes = useBoardNotes(pieces, orientation)
+  const notes = useBoardNotes(pieces, orientation, previewNotes, onNotesChange)
 
   function dropAt(from: Square, info: PanInfo) {
     const hit = document
@@ -364,17 +374,24 @@ function Arrow({
   )
 }
 
-type Note = { from: Square; to: Square }
+const NO_NOTES: readonly BoardNote[] = []
 
-function useBoardNotes(pieces: BoardProps["pieces"], orientation: Color) {
+function useBoardNotes(
+  pieces: BoardProps["pieces"],
+  orientation: Color,
+  preview: BoardProps["notes"],
+  onChange: BoardProps["onNotesChange"],
+) {
   const [position, setPosition] = useState(pieces)
-  const [notes, setNotes] = useState<Note[]>([])
-  const [draft, setDraft] = useState<Note | null>(null)
+  const [notes, setNotes] = useState(NO_NOTES)
+  const [draft, setDraft] = useState<BoardNote | null>(null)
   if (position !== pieces) {
     setPosition(pieces)
-    setNotes([])
+    setNotes(NO_NOTES)
     setDraft(null)
   }
+
+  useEffect(() => onChange?.(notes), [notes, onChange])
 
   function square(event: PointerEvent<HTMLDivElement>) {
     const hit = document
@@ -388,7 +405,7 @@ function useBoardNotes(pieces: BoardProps["pieces"], orientation: Color) {
     onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
     onPointerDownCapture(event: PointerEvent<HTMLDivElement>) {
       if (event.button !== 2) {
-        if (notes.length) setNotes([])
+        if (notes.length) setNotes(NO_NOTES)
         return
       }
       event.stopPropagation()
@@ -411,9 +428,9 @@ function useBoardNotes(pieces: BoardProps["pieces"], orientation: Color) {
     },
     onLostPointerCapture: () => setDraft(null),
   }
-  const visible = draft
-    ? [...notes.filter((n) => n.from !== draft.from || n.to !== draft.to), draft]
-    : notes
+  const visible =
+    preview ??
+    (draft ? [...notes.filter((n) => n.from !== draft.from || n.to !== draft.to), draft] : notes)
   const drawings = visible.length > 0 && (
     <svg
       viewBox="0 0 8 8"

@@ -1,6 +1,8 @@
 import { hintLabel, puzzleIris, usePuzzle } from "@chess/core"
 import {
   applyTrackedMove,
+  askBoard,
+  type BoardNote,
   explainMistake,
   type GameReview,
   type IrisEvent,
@@ -34,13 +36,14 @@ import {
   AlertDialogTrigger,
 } from "@ui-sdk/react/alert-dialog"
 import { Button } from "@ui-sdk/react/button"
+import { Dialog, DialogContent, DialogTitle } from "@ui-sdk/react/dialog"
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs"
 import { toast } from "@ui-sdk/react/toast"
 import { Chess, type Color, type Move, type Square } from "chess.js"
 import { useEffect, useMemo, useRef, useState } from "react"
 import type { CoachAnalysis, Progress, Puzzle } from "../../../shared/api"
 import { AppHeader, Icon } from "../components/AppHeader"
-import { AskPanel } from "../components/AskPanel"
+import { AskButton, AskPanel, usePieceInspection } from "../components/AskPanel"
 import { DesktopBoard } from "../components/DesktopBoard"
 import { ReviewModeMenu } from "../components/ReviewModeMenu"
 import { secondaryButton } from "../components/styles"
@@ -333,6 +336,10 @@ function ReviewBody({
 
   const [trying, setTrying] = useState<Puzzle | null>(null)
   const [revealed, setRevealed] = useState(false)
+  const [notes, setNotes] = useState<readonly BoardNote[]>([])
+  const [asking, setAsking] = useState(false)
+  // The moves panel is out of the sidebar, in a floating window.
+  const [floating, setFloating] = useState(false)
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new move leaves the retry
   useEffect(() => {
     setTrying(null)
@@ -364,6 +371,8 @@ function ReviewBody({
     },
   })
   const retry = trying ? tries : null
+  const { selected, inspect } = usePieceInspection(retry?.pieces ?? positions[ply]?.pieces ?? [])
+  const retrySelected = retry?.selected ?? selected
   const tryingRef = useRef(false)
   tryingRef.current = !!trying
   const iris = retry
@@ -382,6 +391,7 @@ function ReviewBody({
         }
       : coach
 
+  const arrow = best && revealed ? { from: best.from as Square, to: best.to as Square } : null
   const outcome = outcomeFor(game)
   const opponent = opponentOf(game)
   const title = player ? `You vs ${opponent}` : opponent
@@ -446,7 +456,7 @@ function ReviewBody({
                 label={`Find a better move for ${retry.solver === "w" ? "White" : "Black"}.`}
                 lastMove={retry.lastMove}
                 check={retry.check}
-                selected={retry.selected}
+                selected={retrySelected}
                 targets={retry.targets}
                 showCoordinates={settings.showCoordinates}
                 showTargets={settings.showLegalMoves}
@@ -454,7 +464,11 @@ function ReviewBody({
                 arrow={retry.arrow}
                 mark={retry.wrongSquare ? { square: retry.wrongSquare, rating: "mistake" } : null}
                 canDrag={(piece) => retry.canPlay && piece.color === retry.solver}
-                onSquarePress={retry.pressSquare}
+                onNotesChange={setNotes}
+                onSquarePress={(square) => {
+                  inspect(square)
+                  retry.pressSquare(square)
+                }}
                 onPieceDrop={retry.dropPiece}
               />
             ) : (
@@ -471,9 +485,10 @@ function ReviewBody({
                 check={positions[ply]?.check ?? null}
                 showCoordinates={settings.showCoordinates}
                 showTargets={false}
-                arrow={
-                  best && revealed ? { from: best.from as Square, to: best.to as Square } : null
-                }
+                arrow={arrow}
+                selected={selected}
+                onNotesChange={setNotes}
+                onSquarePress={inspect}
                 mark={
                   showMark && reviewed && move ? { square: move.to, rating: reviewed.rating } : null
                 }
@@ -572,73 +587,126 @@ function ReviewBody({
       </main>
 
       <aside
-        aria-label="Review"
-        className="flex w-[clamp(360px,34vw,440px)] shrink-0 flex-col gap-4 overflow-y-auto bg-panel px-7 pt-7 pb-6"
+        aria-label={asking ? "Ask Iris" : "Review"}
+        className={`flex w-[clamp(360px,34vw,440px)] shrink-0 flex-col bg-panel px-7 pt-7 pb-6 ${asking ? "overflow-hidden" : "overflow-y-auto"}`}
       >
-        <div className="flex gap-2">
-          <ReviewModeMenu
-            scope="game"
-            value={mode}
-            onChange={(next) => {
-              setTrying(null)
-              setRevealed(false)
-              changeMode(next)
-            }}
-          />
-          <Button
-            className={secondaryButton}
-            aria-label="Export PGN"
-            title="Export PGN"
-            onClick={exportPgn}
-          >
-            <DownloadIcon />
-          </Button>
-          <DeleteButton gameId={game.id} />
-        </div>
-        {failed && !review && mode ? (
-          <Button className={secondaryButton} onClick={() => changeMode(mode)}>
-            Retry review
-          </Button>
-        ) : (
-          <CoachPanel
-            mood={iris.mood}
-            tag={iris.tag}
-            line={
-              previewing
-                ? "Explore the graph or jump to a key moment. Move ratings may change as I check each position."
-                : iris.line
-            }
-            pending={iris.pending}
-            streaming={iris.streaming}
-          />
-        )}
-        {visible ? (
-          <Summary
-            game={game}
-            review={visible}
-            progress={previewing ? progress : null}
-            ply={ply}
-            onPick={go.current}
-          />
-        ) : (
-          !failed && <ReviewProgress progress={progress} />
-        )}
-        <MovesPanel
-          moves={moves}
-          review={visible ?? null}
-          keys={keys}
-          ply={ply}
-          onPick={go.current}
-          ask={
-            <AskPanel
-              ply={ply}
-              fen={move?.after ?? moves[0]?.before ?? new Chess().fen()}
-              move={move}
-              label={move ? moveLabel(move, ply) : null}
-              you={player}
-            />
+        <AskPanel
+          open={asking}
+          onClose={() => setAsking(false)}
+          mood={iris.mood}
+          position={
+            retry
+              ? {
+                  ...retry.position,
+                  mode: "retry",
+                  notes,
+                  you: player ?? retry.solver,
+                  orientation: player ?? retry.solver,
+                  selected: retrySelected,
+                  arrow: retry.arrow,
+                  rating: reviewed?.rating,
+                  exercise: { ...retry.exercise, original: move?.lan },
+                }
+              : {
+                  ...askBoard(moves[0]?.before ?? new Chess().fen(), moves, ply),
+                  mode: "review",
+                  notes,
+                  you: player,
+                  orientation: player ?? "w",
+                  selected,
+                  rating: reviewed?.rating,
+                  arrow,
+                }
+          }
+          navigation={
+            retry
+              ? undefined
+              : {
+                  previous: ply > 0 ? () => go.current(ply - 1) : undefined,
+                  next: ply < last ? () => go.current(ply + 1) : undefined,
+                }
           }
         />
+        <div hidden={asking} className="min-h-0 flex-1 flex-col gap-4 [&:not([hidden])]:flex">
+          <div className="flex gap-2">
+            <ReviewModeMenu
+              scope="game"
+              value={mode}
+              onChange={(next) => {
+                setTrying(null)
+                setRevealed(false)
+                changeMode(next)
+              }}
+            />
+            <Button
+              className={secondaryButton}
+              aria-label="Export PGN"
+              title="Export PGN"
+              onClick={exportPgn}
+            >
+              <DownloadIcon />
+            </Button>
+            <DeleteButton gameId={game.id} />
+          </div>
+          {failed && !review && mode ? (
+            <Button className={secondaryButton} onClick={() => changeMode(mode)}>
+              Retry review
+            </Button>
+          ) : (
+            <CoachPanel
+              mood={iris.mood}
+              tag={iris.tag}
+              line={
+                previewing
+                  ? "Explore the graph or jump to a key moment. Move ratings may change as I check each position."
+                  : iris.line
+              }
+              pending={iris.pending}
+              streaming={iris.streaming}
+            />
+          )}
+          <AskButton onClick={() => setAsking(true)} />
+          {visible ? (
+            <Summary
+              game={game}
+              review={visible}
+              progress={previewing ? progress : null}
+              ply={ply}
+              onPick={go.current}
+            />
+          ) : (
+            !failed && <ReviewProgress progress={progress} />
+          )}
+          {floating ? (
+            <div className="flex shrink-0 items-center justify-between gap-3 rounded-xl border border-line bg-well p-3 pl-4">
+              <span className="text-[15px] text-ink-faint">
+                The moves are in a floating window.
+              </span>
+              <Button className={quietButton} onClick={() => setFloating(false)}>
+                Put back
+              </Button>
+            </div>
+          ) : (
+            <MovesPanel
+              moves={moves}
+              review={visible ?? null}
+              keys={keys}
+              ply={ply}
+              onPick={go.current}
+              onMaximise={() => setFloating(true)}
+            />
+          )}
+        </div>
+        <FloatingMoves open={floating} onClose={() => setFloating(false)}>
+          <MovesPanel
+            moves={moves}
+            review={visible ?? null}
+            keys={keys}
+            ply={ply}
+            onPick={go.current}
+            large
+          />
+        </FloatingMoves>
       </aside>
     </div>
   )
@@ -932,6 +1000,80 @@ const RATING_WORD: Record<MoveRating, string> = {
 const moveLabel = (move: Move, ply: number) =>
   `${Math.ceil(ply / 2)}${move.color === "w" ? "." : "..."} ${move.san}`
 
+const MAXIMISE = "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"
+const RESTORE = "M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"
+const FLOAT = { width: 520, height: 640, margin: 16 }
+
+/**
+ * The moves in a window that floats over the page. It isn't modal: the board, the arrow keys and
+ * the rest of the review keep working while it's open. Drag it by its title bar.
+ */
+function FloatingMoves({
+  open,
+  onClose,
+  children,
+}: {
+  open: boolean
+  onClose: () => void
+  children: React.ReactNode
+}) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null)
+  const grab = useRef<{ dx: number; dy: number } | null>(null)
+  // It opens over the board, left of the sidebar, where it was last left.
+  const place = at ?? {
+    x: Math.max(FLOAT.margin, window.innerWidth - 460 - FLOAT.width - FLOAT.margin * 2),
+    y: 96,
+  }
+  const clamp = (x: number, y: number) => ({
+    x: Math.min(Math.max(FLOAT.margin, x), window.innerWidth - 160),
+    y: Math.min(Math.max(FLOAT.margin, y), window.innerHeight - 64),
+  })
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose()
+      }}
+      modal={false}
+      closeOnOutsidePress={false}
+    >
+      <DialogContent
+        style={{ left: place.x, top: place.y }}
+        className="popup fixed z-50 m-0 flex h-[min(640px,calc(100vh-112px))] w-[min(520px,calc(100vw-32px))] flex-col gap-2 rounded-2xl border border-line-strong bg-panel p-3 text-ink shadow-2xl"
+      >
+        <div
+          className="flex cursor-grab touch-none items-center gap-2 select-none active:cursor-grabbing"
+          onPointerDown={(event) => {
+            if ((event.target as Element).closest("button")) return
+            event.currentTarget.setPointerCapture(event.pointerId)
+            grab.current = { dx: event.clientX - place.x, dy: event.clientY - place.y }
+          }}
+          onPointerMove={(event) => {
+            if (grab.current) {
+              setAt(clamp(event.clientX - grab.current.dx, event.clientY - grab.current.dy))
+            }
+          }}
+          onPointerUp={() => {
+            grab.current = null
+          }}
+        >
+          <DialogTitle className="m-0 flex-1 pl-2 text-[17px] font-bold">Moves</DialogTitle>
+          <Button
+            aria-label="Put the moves back in the sidebar"
+            title="Put back in the sidebar"
+            onClick={onClose}
+            className="flex size-10 items-center justify-center rounded-lg text-ink-muted hover:bg-hover hover:text-ink"
+          >
+            <Icon path={RESTORE} size={18} />
+          </Button>
+        </div>
+        {children}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 /** The moves and the key moments share the rest of the panel's height, as two tabs; only the
  * list inside scrolls. */
 function MovesPanel({
@@ -940,15 +1082,18 @@ function MovesPanel({
   keys,
   ply,
   onPick,
-  ask,
+  onMaximise,
+  large = false,
 }: {
   moves: readonly Move[]
   review: GameReview | null
   keys: readonly number[]
   ply: number
   onPick: (ply: number) => void
-  /** The chat about the position on the board. */
-  ask: React.ReactNode
+  /** Shows a button that opens the moves in a floating window. */
+  onMaximise?: () => void
+  /** Bigger rows, for the floating window. */
+  large?: boolean
 }) {
   const panel = useRef<HTMLDivElement>(null)
   // biome-ignore lint/correctness/useExhaustiveDependencies: scrolls when the current move changes
@@ -987,23 +1132,32 @@ function MovesPanel({
       defaultValue="moves"
       className="flex min-h-40 flex-1 flex-col rounded-xl border border-line bg-well"
     >
-      <TabsList aria-label="Moves" className="flex shrink-0 gap-1 p-2">
-        <TabsTab value="moves" className={tab}>
-          Moves
-        </TabsTab>
-        <TabsTab value="moments" className={tab} disabled={!review}>
-          Key moments{review ? ` (${keys.length})` : ""}
-        </TabsTab>
-        <TabsTab value="ask" className={tab}>
-          Ask Iris
-        </TabsTab>
-      </TabsList>
+      <div className="flex shrink-0 items-center p-2">
+        <TabsList aria-label="Moves" className="flex gap-1">
+          <TabsTab value="moves" className={tab}>
+            Moves
+          </TabsTab>
+          <TabsTab value="moments" className={tab} disabled={!review}>
+            Key moments{review ? ` (${keys.length})` : ""}
+          </TabsTab>
+        </TabsList>
+        {onMaximise && (
+          <Button
+            aria-label="Open the moves in a floating window"
+            title="Open in a floating window"
+            onClick={onMaximise}
+            className="ml-auto flex size-10 items-center justify-center rounded-lg text-ink-muted hover:bg-hover hover:text-ink"
+          >
+            <Icon path={MAXIMISE} size={18} />
+          </Button>
+        )}
+      </div>
       <TabsPanel value="moves" className={list}>
-        <ol className="m-0 list-none text-[15px] tabular-nums">
+        <ol className={`m-0 list-none tabular-nums ${large ? "text-[17px]" : "text-[15px]"}`}>
           {rows.map((i) => (
             <li
               key={i}
-              className="grid grid-cols-[36px_minmax(0,1fr)_minmax(0,1fr)] items-center gap-1 px-1"
+              className={`grid items-center gap-1 px-1 ${large ? "grid-cols-[48px_minmax(0,1fr)_minmax(0,1fr)] py-0.5" : "grid-cols-[36px_minmax(0,1fr)_minmax(0,1fr)]"}`}
             >
               <span className="text-ink-dim">{i / 2 + 1}.</span>
               {cell(i)}
@@ -1039,9 +1193,6 @@ function MovesPanel({
             })}
           </ul>
         )}
-      </TabsPanel>
-      <TabsPanel value="ask" keepMounted className="flex min-h-0 flex-1 flex-col">
-        {ask}
       </TabsPanel>
     </Tabs>
   )

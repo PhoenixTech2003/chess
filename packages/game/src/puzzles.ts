@@ -66,6 +66,8 @@ export const PUZZLE_THEMES = [
 export type PuzzleTheme = (typeof PUZZLE_THEMES)[number]
 export type PuzzleDifficulty = "easier" | "normal" | "harder"
 
+export type PuzzleStatus = "setting-up" | "solving" | "wrong" | "solved" | "finished" | "showing"
+
 export type Puzzle = {
   id: string
   source: "lichess" | "mine"

@@ -12,6 +12,7 @@
     "@ai-sdk/openai-compatible": "^3.0.98",
     "@chess/engine": "workspace:*",
     "@chess/game": "workspace:*",
-    "ai": "^7.0.188"
+    "ai": "^7.0.188",
+    "zod": "^4.6.7"
   }
 }

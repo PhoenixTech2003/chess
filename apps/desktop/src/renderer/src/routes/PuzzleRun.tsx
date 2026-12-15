@@ -9,6 +9,7 @@ import {
   useAutoNext,
   usePuzzle,
 } from "@chess/core"
+import type { BoardNote } from "@chess/game"
 import { CoachPanel } from "@chess/ui"
 import { Link } from "@tanstack/react-router"
 import { Button } from "@ui-sdk/react/button"
@@ -25,6 +26,7 @@ import { AnimatePresence, motion } from "motion/react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { Puzzle, PuzzleDifficulty } from "../../../shared/api"
 import { AppHeader } from "../components/AppHeader"
+import { AskButton, AskPanel, usePieceInspection } from "../components/AskPanel"
 import { DesktopBoard } from "../components/DesktopBoard"
 import { secondaryButton } from "../components/styles"
 import { library } from "../data/library"
@@ -94,6 +96,8 @@ export function PuzzleRunScreen({
   difficulty: PuzzleDifficulty
 }) {
   const { settings } = useSettings()
+  const [notes, setNotes] = useState<readonly BoardNote[]>([])
+  const [asking, setAsking] = useState(false)
   const [nextPuzzle] = useState(() => puzzleSource(kind, difficulty))
   // Every puzzle this run has shown, and which one is on the board, so scrolling up goes back.
   const [seen, setSeen] = useState<{ list: Puzzle[]; at: number }>({ list: [], at: -1 })
@@ -161,10 +165,12 @@ export function PuzzleRunScreen({
         if (settings.coachVoice) speaker.react(settings.coachVoiceName, "impressed")
         // A solved puzzle moves on by itself after a few seconds to look at it, unless the
         // person stays; a missed one waits so the answer can sink in.
-        autoNext.start(() => void advance())
+        if (!asking) autoNext.start(() => void advance())
       }
     },
   })
+  const inspection = usePieceInspection(game.pieces)
+  const selected = game.selected ?? inspection.selected
   const done = game.status === "solved" || game.status === "finished"
 
   const skip = useCallback(() => {
@@ -242,7 +248,7 @@ export function PuzzleRunScreen({
       label={`Puzzle. ${game.solver === "w" ? "White" : "Black"} to move.`}
       lastMove={game.lastMove}
       check={game.check}
-      selected={game.selected}
+      selected={selected}
       targets={game.targets}
       showCoordinates={settings.showCoordinates}
       showTargets={settings.showLegalMoves}
@@ -250,7 +256,11 @@ export function PuzzleRunScreen({
       arrow={game.arrow}
       mark={game.wrongSquare ? { square: game.wrongSquare, rating: "mistake" } : null}
       canDrag={(piece) => game.canPlay && piece.color === game.solver}
-      onSquarePress={game.pressSquare}
+      onNotesChange={setNotes}
+      onSquarePress={(square) => {
+        inspection.inspect(square)
+        if (!asking || !game.moves.looking) game.pressSquare(square)
+      }}
       onPieceDrop={game.dropPiece}
     />
   )
@@ -342,107 +352,142 @@ export function PuzzleRunScreen({
         aria-label="Puzzle"
         className="flex w-[clamp(360px,34vw,440px)] shrink-0 flex-col gap-4 overflow-y-auto bg-panel p-[clamp(14px,2vw,28px)] [@media(max-height:720px)]:gap-2 [@media(max-height:720px)]:py-3"
       >
-        <CoachPanel
-          mood={iris.mood}
-          tag={iris.tag}
-          line={iris.line}
-          pending={false}
-          streaming={false}
-        />
+        {puzzle && (
+          <AskPanel
+            key={seed}
+            open={asking && !error}
+            onClose={() => setAsking(false)}
+            mood={iris.mood}
+            position={{
+              ...game.position,
+              mode: "puzzle",
+              notes,
+              you: game.solver,
+              orientation: game.solver,
+              selected,
+              arrow: game.arrow,
+              replay: game.moves.looking,
+              exercise: game.exercise,
+            }}
+            navigation={{
+              previous: game.moves.at > 0 ? game.back : undefined,
+              next: game.moves.looking ? game.forward : undefined,
+            }}
+          />
+        )}
+        {(!asking || error || !puzzle) && (
+          <>
+            <CoachPanel
+              mood={iris.mood}
+              tag={iris.tag}
+              line={iris.line}
+              pending={false}
+              streaming={false}
+            />
 
-        <section
-          aria-label="This puzzle"
-          className="flex shrink-0 flex-col gap-3 rounded-xl border border-line bg-well p-4"
-        >
-          <div className="flex items-baseline justify-between gap-3">
-            <h2 className="m-0 text-[22px] font-[750] [font-stretch:112%]">
-              {puzzle ? `${game.solver === "w" ? "White" : "Black"} to move` : "Loading…"}
-            </h2>
-            {puzzle?.rating && (
-              <span className="text-sm text-ink-faint tabular-nums">Rated {puzzle.rating}</span>
-            )}
-          </div>
-          {puzzle && (
-            <div className="flex items-center gap-2">
-              <p className="m-0 min-w-0 flex-1 truncate text-sm text-ink-faint">
-                {themes ? `${themes[0]?.toUpperCase()}${themes.slice(1)}. ` : ""}
-                {puzzle.label}
-              </p>
-              <PuzzleDetails puzzle={puzzle} kind={kind} />
-            </div>
-          )}
-          {error ? (
-            <Button className={brassButton} onClick={() => void advance()}>
-              Try again
-            </Button>
-          ) : (
-            <div className="grid grid-cols-[1fr_1fr_1.3fr] gap-2">
-              <Button
-                className={secondaryButton}
-                disabled={!game.canPlay || game.hint >= 3}
-                onClick={game.giveHint}
-              >
-                {hintLabel(game.hint)}
-              </Button>
-              <Button
-                className={secondaryButton}
-                disabled={!game.canPlay}
-                onClick={() => void game.showSolution()}
-              >
-                Show me
-              </Button>
-              <Button className={done ? brassButton : secondaryButton} onClick={skip}>
-                {done ? "Next" : "Skip"}
-              </Button>
-            </div>
-          )}
-          <MoveStepper game={game} stay={stay} />
-          {autoNext.pending && (
-            <div role="status" className="flex items-center gap-3">
-              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-line-strong">
-                <div
-                  className="h-full origin-left rounded-full bg-brass"
-                  style={{ animation: `auto-next ${autoNext.ms}ms linear forwards` }}
-                />
-              </div>
-              <span className="text-sm text-ink-faint">Next puzzle in a moment</span>
-              <Button
-                className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-line-strong px-3 text-sm font-semibold text-ink-soft hover:bg-hover hover:text-ink"
-                onClick={stay}
-              >
-                Stay
-                <kbd className="font-sans text-xs text-ink-dim">Esc</kbd>
-              </Button>
-            </div>
-          )}
-        </section>
-
-        <section
-          aria-labelledby="run-title"
-          className="flex shrink-0 flex-col gap-3 rounded-xl border border-line bg-well p-4"
-        >
-          <div className="flex items-baseline justify-between">
-            <h2 id="run-title" className="m-0 text-[15px] font-[650]">
-              This run
-            </h2>
-            <span className="text-sm text-ink-faint tabular-nums">
-              {solved} solved{streak ? `, streak ${streak}` : ""}
-            </span>
-          </div>
-          <div aria-hidden="true" className="flex min-h-3 flex-wrap gap-1.5">
-            {run.slice(-30).map((result, i) => (
-              <span
-                // biome-ignore lint/suspicious/noArrayIndexKey: each result's place in the run is its identity
-                key={i}
-                className={`size-3 rounded-full ${RESULT_DOT[result]}`}
+            {puzzle && !error && (
+              <AskButton
+                onClick={() => {
+                  stay()
+                  setAsking(true)
+                }}
               />
-            ))}
-          </div>
-          <p className="m-0 text-[13px] text-ink-dim">
-            {settings.board3D ? "Press" : "Scroll or press"} ↓ and ↑ to move between puzzles, ← and
-            → to step through the moves. Solved puzzles move on by themselves.
-          </p>
-        </section>
+            )}
+            <section
+              aria-label="This puzzle"
+              className="flex shrink-0 flex-col gap-3 rounded-xl border border-line bg-well p-4"
+            >
+              <div className="flex items-baseline justify-between gap-3">
+                <h2 className="m-0 text-[22px] font-[750] [font-stretch:112%]">
+                  {puzzle ? `${game.solver === "w" ? "White" : "Black"} to move` : "Loading…"}
+                </h2>
+                {puzzle?.rating && (
+                  <span className="text-sm text-ink-faint tabular-nums">Rated {puzzle.rating}</span>
+                )}
+              </div>
+              {puzzle && (
+                <div className="flex items-center gap-2">
+                  <p className="m-0 min-w-0 flex-1 truncate text-sm text-ink-faint">
+                    {themes ? `${themes[0]?.toUpperCase()}${themes.slice(1)}. ` : ""}
+                    {puzzle.label}
+                  </p>
+                  <PuzzleDetails puzzle={puzzle} kind={kind} />
+                </div>
+              )}
+              {error ? (
+                <Button className={brassButton} onClick={() => void advance()}>
+                  Try again
+                </Button>
+              ) : (
+                <div className="grid grid-cols-[1fr_1fr_1.3fr] gap-2">
+                  <Button
+                    className={secondaryButton}
+                    disabled={!game.canPlay || game.hint >= 3}
+                    onClick={game.giveHint}
+                  >
+                    {hintLabel(game.hint)}
+                  </Button>
+                  <Button
+                    className={secondaryButton}
+                    disabled={!game.canPlay}
+                    onClick={() => void game.showSolution()}
+                  >
+                    Show me
+                  </Button>
+                  <Button className={done ? brassButton : secondaryButton} onClick={skip}>
+                    {done ? "Next" : "Skip"}
+                  </Button>
+                </div>
+              )}
+              <MoveStepper game={game} stay={stay} />
+              {autoNext.pending && (
+                <div role="status" className="flex items-center gap-3">
+                  <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-line-strong">
+                    <div
+                      className="h-full origin-left rounded-full bg-brass"
+                      style={{ animation: `auto-next ${autoNext.ms}ms linear forwards` }}
+                    />
+                  </div>
+                  <span className="text-sm text-ink-faint">Next puzzle in a moment</span>
+                  <Button
+                    className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-line-strong px-3 text-sm font-semibold text-ink-soft hover:bg-hover hover:text-ink"
+                    onClick={stay}
+                  >
+                    Stay
+                    <kbd className="font-sans text-xs text-ink-dim">Esc</kbd>
+                  </Button>
+                </div>
+              )}
+            </section>
+
+            <section
+              aria-labelledby="run-title"
+              className="flex shrink-0 flex-col gap-3 rounded-xl border border-line bg-well p-4"
+            >
+              <div className="flex items-baseline justify-between">
+                <h2 id="run-title" className="m-0 text-[15px] font-[650]">
+                  This run
+                </h2>
+                <span className="text-sm text-ink-faint tabular-nums">
+                  {solved} solved{streak ? `, streak ${streak}` : ""}
+                </span>
+              </div>
+              <div aria-hidden="true" className="flex min-h-3 flex-wrap gap-1.5">
+                {run.slice(-30).map((result, i) => (
+                  <span
+                    // biome-ignore lint/suspicious/noArrayIndexKey: each result's place in the run is its identity
+                    key={i}
+                    className={`size-3 rounded-full ${RESULT_DOT[result]}`}
+                  />
+                ))}
+              </div>
+              <p className="m-0 text-[13px] text-ink-dim">
+                {settings.board3D ? "Press" : "Scroll or press"} ↓ and ↑ to move between puzzles, ←
+                and → to step through the moves. Solved puzzles move on by themselves.
+              </p>
+            </section>
+          </>
+        )}
       </aside>
     </div>
   )

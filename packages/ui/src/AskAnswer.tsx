@@ -71,13 +71,14 @@ export function AskAnswer({ text, lines, streaming, orientation }: AskAnswerProp
 }
 
 const KIND_TITLE: Record<AskLine["kind"], string> = {
-  best: "Stockfish's line",
+  best: "Line",
+  solution: "The solution",
   played: "The move played",
-  asked: "Your move",
+  asked: "Your idea",
   threat: "The threat",
 }
 
-/** One of Stockfish's lines on a small board, stepped through a move at a time. */
+/** A line on a small board, stepped through a move at a time. */
 export function LineBoard({ line, orientation }: { line: AskLine; orientation: Color }) {
   const moves = useMemo(() => playLine(line.fen, line.uci), [line])
   const positions = useMemo(() => {
@@ -104,7 +105,7 @@ export function LineBoard({ line, orientation }: { line: AskLine; orientation: C
         <span className="font-bold">
           {KIND_TITLE[line.kind]} [{line.label}]
         </span>
-        <span className="text-ink-faint">{scoreWords(line.score)}</span>
+        <span className="text-ink-faint first-letter:uppercase">{scoreWords(line.score)}</span>
       </figcaption>
       <div inert className="overflow-hidden rounded-lg">
         <Board

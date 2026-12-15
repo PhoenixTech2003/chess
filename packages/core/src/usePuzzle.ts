@@ -1,7 +1,9 @@
 import {
   applyTrackedMove,
+  askBoard,
   explainBest,
   type Puzzle,
+  type PuzzleStatus,
   parseUciMove,
   type Score,
   type TrackedPiece,
@@ -10,14 +12,7 @@ import {
 import { Chess, type Color, type Move, type Square } from "chess.js"
 import { useCallback, useEffect, useRef, useState } from "react"
 
-export type PuzzleStatus =
-  | "setting-up"
-  | "solving"
-  | "wrong"
-  | "solved"
-  /** Solved, but after a wrong try or a look at the answer. */
-  | "finished"
-  | "showing"
+export type { PuzzleStatus }
 
 type Board = {
   pieces: TrackedPiece[]
@@ -63,9 +58,10 @@ export function usePuzzle(
   const [solver, setSolver] = useState<Color>("w")
   const [selected, setSelected] = useState<Square | null>(null)
   const [hint, setHint] = useState(0)
+  const [attempted, setAttempted] = useState<string>()
   const [wrongSquare, setWrongSquare] = useState<Square | null>(null)
   // A move number to look back at, or null for the position being played.
-  const [view, setView] = useState<number | null>(null)
+  const [view, setView] = useState<{ at: number; board: Board } | null>(null)
   const step = useRef(0)
   // The latest explanation, kept so Iris can still say it once the puzzle is over.
   const explained = useRef<ReturnType<typeof explainNow>>(null)
@@ -97,8 +93,8 @@ export function usePuzzle(
   )
 
   useEffect(() => {
-    if (!puzzle) return
     const token = ++run.current
+    if (!puzzle) return
     chess.load(puzzle.startFen)
     step.current = 0
     explained.current = null
@@ -106,6 +102,7 @@ export function usePuzzle(
     setHint(0)
     setSelected(null)
     setWrongSquare(null)
+    setAttempted(undefined)
     setView(null)
     setStatus("setting-up")
     setBoard(boardOf(chess, trackPieces(chess), null, null))
@@ -143,6 +140,7 @@ export function usePuzzle(
     if (!move) return false
 
     if (uci === expected || chess.isCheckmate()) {
+      setAttempted(undefined)
       step.current++
       if (step.current >= puzzle.solution.length || chess.isCheckmate()) {
         finish()
@@ -162,6 +160,7 @@ export function usePuzzle(
     clean.current = false
     setStatus("wrong")
     setWrongSquare(move.to)
+    setAttempted(uci)
     latest.current.onWrong()
     const token = run.current
     void sleep(900).then(() => {
@@ -178,6 +177,7 @@ export function usePuzzle(
     if (!puzzle || status !== "solving") return
     clean.current = false
     setStatus("showing")
+    setAttempted(undefined)
     setSelected(null)
     const token = run.current
     while (step.current < puzzle.solution.length) {
@@ -196,27 +196,39 @@ export function usePuzzle(
     return explained.current
   }
 
-  const expected = puzzle?.solution[step.current]
+  const expected = chess.turn() === solver ? puzzle?.solution[step.current] : undefined
   const hinted = expected ? parseUciMove(expected) : null
 
   // Looking back replays the moves so far from the start, so pieces keep their identities.
-  const total = puzzle ? chess.history().length : 0
-  const shown = view === null || !puzzle ? board : frameAt(puzzle.startFen, chess, view)
+  const history = puzzle ? chess.history({ verbose: true }) : []
+  const total = history.length
+  const shown = view?.board ?? board
+  const at = view?.at ?? total
   const looking = view !== null
   const canStep = status !== "setting-up" && total > 0
   const go = (to: number) => {
-    if (!canStep) return
+    if (!canStep || !puzzle) return
     const next = Math.max(0, Math.min(total, to))
     setSelected(null)
-    setView(next >= total ? null : next)
+    setView(
+      next >= total ? null : { at: next, board: frameAt(puzzle.startFen, history.slice(0, next)) },
+    )
   }
 
   return {
     ...shown,
+    position: askBoard(puzzle?.startFen ?? chess.fen(), history, at),
+    exercise: {
+      status,
+      hint: looking ? 0 : hint,
+      themes: puzzle?.themes,
+      attempt: !looking && status === "solving" ? attempted : undefined,
+      expected: !looking && status === "solving" ? expected : undefined,
+    },
     /** Where the board is in the moves played: `at` of `total`, and whether that's live. */
-    moves: { at: view ?? total, total, looking },
-    back: () => go((view ?? total) - 1),
-    forward: () => go((view ?? total) + 1),
+    moves: { at, total, looking },
+    back: () => go(at - 1),
+    forward: () => go(at + 1),
     toLive: () => setView(null),
     status,
     solver,
@@ -260,9 +272,7 @@ function explainNow(puzzle: Puzzle, fen: string, step: number) {
   return explainBest(fen, { score, pv: puzzle.solution.slice(step) })
 }
 
-/** The board after the first `ply` moves played in `chess`, replayed from `startFen`. */
-function frameAt(startFen: string, chess: Chess, ply: number): Board {
-  const moves = chess.history({ verbose: true }).slice(0, ply)
+function frameAt(startFen: string, moves: Move[]): Board {
   const replay = new Chess(startFen)
   let pieces = trackPieces(replay)
   for (const move of moves) {

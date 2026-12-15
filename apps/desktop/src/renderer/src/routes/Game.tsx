@@ -1,15 +1,23 @@
 import { type CoachVoice, useChessGame, useCoach } from "@chess/core"
-import { gameFromPgn, type Outcome, openingName, outcomeTitle } from "@chess/game"
+import {
+  askBoard,
+  type BoardNote,
+  gameFromPgn,
+  type Outcome,
+  openingName,
+  outcomeTitle,
+} from "@chess/game"
 import { CoachPanel, pieceName } from "@chess/ui"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { Button } from "@ui-sdk/react/button"
 import { toast } from "@ui-sdk/react/toast"
 import { Toggle } from "@ui-sdk/react/toggle"
-import type { Color } from "chess.js"
+import { type Color, DEFAULT_POSITION } from "chess.js"
 import { motion } from "motion/react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { IrisVoice } from "../../../shared/api"
 import { AppHeader, Icon, SpeakerIcon, toolButton } from "../components/AppHeader"
+import { AskButton, AskPanel, usePieceInspection } from "../components/AskPanel"
 import { ExitButton } from "../components/ExitButton"
 import { MoveEntry } from "../components/MoveEntry"
 import { MoveHistory } from "../components/MoveHistory"
@@ -28,6 +36,8 @@ export function GameScreen({ setup }: { setup: GameSetup }) {
   const { settings, update } = useSettings()
   const navigate = useNavigate()
   const game = useChessGame(setup, settings.pace, window.api.engine)
+  const [notes, setNotes] = useState<readonly BoardNote[]>([])
+  const [asking, setAsking] = useState(false)
   const [focus, setFocus] = useState(false)
   const voice = useVoice(!focus && settings.coachVoice ? settings.coachVoiceName : null)
   const coach = useCoach({
@@ -50,6 +60,8 @@ export function GameScreen({ setup }: { setup: GameSetup }) {
   const ply = game.outcome ? length : (cursor ?? length)
   const live = ply === length
   const pieces = game.piecesAt(ply)
+  const inspection = usePieceInspection(pieces)
+  const selected = live ? (game.selected ?? inspection.selected) : inspection.selected
   const last = game.moves[ply - 1]
   const check = live
     ? game.check
@@ -164,7 +176,7 @@ export function GameScreen({ setup }: { setup: GameSetup }) {
         pieces={pieces}
         orientation={orientation}
         label={live ? boardLabel(game) : `Replay. ${replayLabel}.`}
-        selected={live ? game.selected : null}
+        selected={selected}
         targets={live ? game.targets : []}
         lastMove={last ? [last.from, last.to] : null}
         check={check}
@@ -172,14 +184,43 @@ export function GameScreen({ setup }: { setup: GameSetup }) {
         arrow={live && !focused ? coach.arrow : null}
         mark={live && !focused ? coach.mark : null}
         canDrag={(piece) => live && game.canPlay && piece.color === game.player}
-        onSquarePress={live ? game.pressSquare : undefined}
+        onNotesChange={setNotes}
+        onSquarePress={(square) => {
+          inspection.inspect(square)
+          if (live) game.pressSquare(square)
+        }}
         onPieceDrop={live ? game.dropPiece : undefined}
       />
-      {!focused && (
-        <aside aria-label="Game" className="play-panel gap-[clamp(12px,2vh,20px)] p-(--inset)">
-          {game.outcome ? (
-            <ResultPanel game={game} outcome={game.outcome} savedId={savedId} />
-          ) : (
+      <aside
+        aria-label="Game"
+        hidden={focused}
+        className="play-panel gap-[clamp(12px,2vh,20px)] p-(--inset) [&[hidden]]:hidden"
+      >
+        <AskPanel
+          open={asking && !focused && !game.outcome}
+          onClose={() => setAsking(false)}
+          position={{
+            ...askBoard(DEFAULT_POSITION, game.moves, ply),
+            mode: "game",
+            notes,
+            you: game.player,
+            orientation,
+            replay: !live,
+            thinking: live && game.thinking,
+            selected,
+            arrow: live ? coach.arrow : null,
+            rating: live ? coach.mark?.rating : undefined,
+          }}
+          mood={coach.mood}
+          navigation={{
+            previous: ply > 0 ? () => seek(ply - 1) : undefined,
+            next: !live ? () => seek(ply + 1) : undefined,
+          }}
+        />
+        {game.outcome ? (
+          <ResultPanel game={game} outcome={game.outcome} savedId={savedId} />
+        ) : (
+          !asking && (
             <>
               <div className="flex items-center justify-between">
                 <div>
@@ -232,6 +273,7 @@ export function GameScreen({ setup }: { setup: GameSetup }) {
                   )}
                 </div>
               )}
+              <AskButton onClick={() => setAsking(true)} />
               <MoveHistory sans={sans} ply={ply} seek={seek} />
               <p role="status" className="text-sm text-ink-muted">
                 {live
@@ -251,9 +293,9 @@ export function GameScreen({ setup }: { setup: GameSetup }) {
                 </Button>
               )}
             </>
-          )}
-        </aside>
-      )}
+          )
+        )}
+      </aside>
       <PromotionDialog open={game.promotion !== null} color={game.player} onChoose={game.promote} />
     </div>
   )

@@ -2,13 +2,18 @@ import { describe, expect, test } from "bun:test"
 import { Chess } from "chess.js"
 import {
   answerChecker,
+  askAnalysis,
+  askBoard,
   askFacts,
   askLine,
   asksAboutMove,
+  boardContext,
   describePosition,
   moveInQuestion,
   moveWords,
+  playLine,
   scoreWords,
+  selectedPiece,
   splitSentences,
   threatFen,
   whiteScore,
@@ -51,16 +56,18 @@ describe("moveWords", () => {
 
   test("a king never counts as taking a defended piece", () => {
     const fen = "r1b1kbnr/pppp1ppp/2n5/4p3/2B1P2q/5Q2/PPPP1PPP/RNB1K1NR w KQkq - 3 4"
-    expect(moveWords(move(fen, "Qxf7+"))).not.toContain("queen on f7")
+    const words = moveWords(move(fen, "Qxf7+"))
+    expect(words).not.toContain("queen on f7")
+    expect(words).not.toContain("pawn on e4")
   })
 })
 
 describe("scores", () => {
   test("from White's side, in words", () => {
     expect(whiteScore({ cp: 120 }, "8/8/8/8/8/8/8/K6k b - - 0 1")).toEqual({ cp: -120 })
-    expect(scoreWords({ cp: -120 })).toBe("Black is better (-1.2)")
+    expect(scoreWords({ cp: -120 })).toBe("Black is clearly better")
     expect(scoreWords({ mate: 2 })).toBe("White can force checkmate in 2 moves")
-    expect(scoreWords({ cp: 10 })).toBe("about equal (+0.1)")
+    expect(scoreWords({ cp: 10 })).toBe("it's about equal")
   })
 })
 
@@ -103,7 +110,7 @@ describe("answerChecker", () => {
   const lines = [
     askLine({ label: "A", kind: "best", fen: SCHOLAR, uci: ["h5f7"], score: { mate: 1 } }),
   ]
-  const check = answerChecker(SCHOLAR, lines)
+  const check = answerChecker({ fen: SCHOLAR, mode: "review" }, lines)
 
   test("passes what the facts say", () => {
     expect(check("The queen from h5 takes the pawn on f7, checkmate in 1 (Qxf7#).")).toEqual([])
@@ -116,12 +123,15 @@ describe("answerChecker", () => {
     expect(check("Bxf7+ wins too.")).toEqual(["move Bxf7+ isn't in any line"])
     expect(check("See [C].")).toEqual(["no line [C]"])
     expect(check("It's mate in 3.")).toEqual(["no mate in 3"])
+    expect(check("Stockfish likes it.")).toEqual(["talks about the engine"])
+    expect(check("White is better (+0.6).")).toEqual(["gives a score as a number"])
+    expect(check("That wins 2 pawns.")).toEqual([])
   })
 
   test("the facts carry the lines and no FEN", () => {
-    const facts = askFacts({ fen: SCHOLAR, lines })
+    const facts = askFacts({ mode: "review", fen: SCHOLAR, question: "What is best?", lines })
     expect(facts).toContain(
-      "Line [A], Stockfish's best. Stockfish's verdict: White can force checkmate in 1 move.",
+      "Line [A], the best move. Where it leads: White can force checkmate in 1 move.",
     )
     expect(facts).not.toContain(SCHOLAR.split(" ")[0])
   })
@@ -143,5 +153,55 @@ describe("asksAboutMove", () => {
     expect(asksAboutMove("What should I have played instead?")).toBe(true)
     expect(asksAboutMove("Is there a mate here?")).toBe(false)
     expect(asksAboutMove("What is Black threatening?")).toBe(false)
+  })
+})
+
+describe("live board context", () => {
+  test("a replay sees only moves through its cursor, even after a reply", () => {
+    const fen = new Chess().fen()
+    const moves = playLine(fen, ["e2e4", "e7e5", "g1f3"])
+    const board = askBoard(fen, moves, 2)
+    expect(moves[1]?.after).toBe(board.fen)
+    expect(board.recent.moves).toEqual(["e2e4", "e7e5"])
+    const input = { ...board, mode: "game", you: "w", orientation: "b", replay: true } as const
+    expect(askAnalysis({ ...input, question: "Why was my move bad?" })).toEqual({
+      fen,
+      played: "e2e4",
+    })
+    expect(askAnalysis({ ...input, question: "What is best here?" })).toEqual({
+      fen: board.fen,
+      played: null,
+    })
+    const context = boardContext(input, "analysis")
+    expect(context).toContain("Black is at the bottom")
+    expect(context).toContain("Recent moves: e4 e5.")
+    expect(context).not.toContain("Nf3")
+  })
+
+  test("checks the selected piece and marked squares outside the top lines", () => {
+    const position = {
+      mode: "review",
+      fen: SCHOLAR,
+      selected: "h5",
+      notes: [
+        { from: "a6", to: "a6" },
+        { from: "h5", to: "f7" },
+      ],
+    } as const
+    const piece = selectedPiece(position)
+    expect(piece?.description).toContain("Black's knight on f6")
+    expect(piece?.description).toContain("Qxf7#")
+    expect(boardContext(position, "piece")).toContain("player circled a6")
+    const check = answerChecker(position, [])
+    expect(check("The queen on h5 can play Qxf7#.")).toEqual([])
+    expect(check("You marked a6.")).toEqual([])
+    expect(check("The knight on h5 can play Nf7.").length).toBeGreaterThan(0)
+  })
+
+  test("can inspect the other side without changing the side to move", () => {
+    const selected = selectedPiece({ fen: SCHOLAR, selected: "c6" })
+    expect(selected?.name).toBe("Black's knight on c6")
+    expect(selected?.moves).toEqual([])
+    expect(selected?.description).toContain("isn't this piece's turn")
   })
 })
