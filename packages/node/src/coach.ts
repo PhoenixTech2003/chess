@@ -5,19 +5,22 @@ import { createOpenAICompatible } from "@ai-sdk/openai-compatible"
 import { type Analysis, UciEngine } from "@chess/engine"
 import { processTransport } from "@chess/engine/node"
 import {
+  type AskUpdate,
   cleanIrisLine,
   fallbackIrisLine,
   IRIS_DEEPSEEK,
   IRIS_SHARP_SYSTEM,
-  IRIS_SYSTEM,
+  type IrisPieces,
   type IrisProfile,
   irisDraft,
-  irisPrompt,
+  irisGemmaRequest,
+  irisPieces,
   irisSharpPrompt,
   irisStarts,
   parseIrisEvent,
 } from "@chess/game"
 import { type LanguageModel, streamText } from "ai"
+import { answerQuestion, parseAskInput } from "./ask"
 import { localServer } from "./local-server"
 
 const PORT = 9379
@@ -63,16 +66,16 @@ export function createCoach(options: { dataDir: string; settings: () => Promise<
     return analyst
   }
 
-  /** Stockfish's view of a position: a quick 250 ms look, or a search to `depth`. */
-  function analysePosition(moves: readonly string[], depth?: number): Promise<Analysis> {
-    const key = `${depth ?? "t"}:${moves.join(" ")}`
+  /** Stockfish's view of a position: a quick 250 ms look for Iris. */
+  function analysePosition(moves: readonly string[]): Promise<Analysis> {
+    const key = moves.join(" ")
     const cached = analyses.get(key)
     if (cached) return Promise.resolve(cached)
     const job = queue.then(async () => {
       const again = analyses.get(key)
       if (again) return again
       const engine = await ensureAnalyst()
-      const result = await engine.analyse({ start: "startpos", moves, movetimeMs: 250, depth })
+      const result = await engine.analyse({ start: "startpos", moves, movetimeMs: 250 })
       analyses.set(key, result)
       if (analyses.size > 500) {
         const oldest = analyses.keys().next().value
@@ -121,8 +124,8 @@ export function createCoach(options: { dataDir: string; settings: () => Promise<
   }
 
   /**
-   * Streams one of Iris's lines: DeepSeek's sharp profile first, then Gemma's simple one, then a
-   * written line. `show` gets the text that may be on screen so far, whole checked words only;
+   * Streams one of Iris's lines: DeepSeek's sharp profile first, then Gemma (with the board when
+   * the move has one), then a written line. `show` gets the text that may be on screen so far, whole checked words only;
    * the returned line is the final one.
    */
   async function speak(input: unknown, show: (text: string) => void): Promise<string> {
@@ -136,6 +139,7 @@ export function createCoach(options: { dataDir: string; settings: () => Promise<
           system: IRIS_SHARP_SYSTEM,
           prompt: irisSharpPrompt(event, said),
           profile: "sharp",
+          pieces: irisPieces(event),
           arrow: event.arrow,
           temperature: IRIS_DEEPSEEK.temperature,
           maxOutputTokens: IRIS_DEEPSEEK.maxTokens,
@@ -148,12 +152,9 @@ export function createCoach(options: { dataDir: string; settings: () => Promise<
     if (!(await coachStatus())) return remember(fallbackIrisLine(event))
     const line = await stream(
       {
+        ...irisGemmaRequest(event, pickStart(irisStarts(event)), said),
         model: gemma(settings.coachModel),
-        system: IRIS_SYSTEM,
-        prompt: irisPrompt(event, pickStart(irisStarts(event))),
-        profile: "simple",
         arrow: event.arrow,
-        maxOutputTokens: 60,
       },
       show,
     )
@@ -170,6 +171,7 @@ export function createCoach(options: { dataDir: string; settings: () => Promise<
       system: string
       prompt: string
       profile: IrisProfile
+      pieces: IrisPieces | null
       arrow: boolean
       temperature?: number
       maxOutputTokens: number
@@ -177,7 +179,7 @@ export function createCoach(options: { dataDir: string; settings: () => Promise<
     },
     show: (text: string) => void,
   ): Promise<string | null> {
-    const { profile, arrow } = options
+    const { profile, arrow, pieces } = options
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), 12_000)
     let raw = ""
@@ -195,21 +197,56 @@ export function createCoach(options: { dataDir: string; settings: () => Promise<
       })
       for await (const delta of result.textStream) {
         raw += delta
-        const draft = irisDraft(raw, arrow, profile)
+        const draft = irisDraft(raw, arrow, profile, pieces)
         if (!draft.ok) return null
         if (draft.shown !== shown) {
           shown = draft.shown
           show(shown)
         }
-        if (draft.done) return cleanIrisLine(shown, arrow, profile)
+        if (draft.done) return cleanIrisLine(shown, arrow, profile, pieces)
       }
-      return cleanIrisLine(raw, arrow, profile)
+      return cleanIrisLine(raw, arrow, profile, pieces)
     } catch {
-      return cleanIrisLine(shown, arrow, profile)
+      return cleanIrisLine(shown, arrow, profile, pieces)
     } finally {
       clearTimeout(timer)
       controller.abort()
     }
+  }
+
+  /** Stockfish's best lines from any position, queued with Iris's other analysis. */
+  function searchLines(fen: string, count: number, movetimeMs: number) {
+    const job = queue.then(async () => {
+      const engine = await ensureAnalyst()
+      return engine.analyseLines({ start: fen, moves: [], movetimeMs }, count)
+    })
+    queue = job.catch(() => undefined)
+    return job
+  }
+
+  /**
+   * Answers a question about a position from Stockfish's lines: DeepSeek when there's a key,
+   * else Gemma, else a written answer. `onUpdate` gets the lines, then the checked text so far.
+   */
+  async function ask(input: unknown, onUpdate: (update: AskUpdate) => void): Promise<AskUpdate> {
+    const parsed = parseAskInput(input)
+    if (!parsed) throw new Error("That question can't be asked.")
+    const settings = await loadSettings()
+    const model = settings.deepseekApiKey
+      ? deepseek(settings.deepseekApiKey)
+      : (await coachStatus())
+        ? gemma(settings.coachModel)
+        : null
+    const { raw: _raw, ...answer } = await answerQuestion(
+      {
+        ...parsed,
+        model,
+        search: searchLines,
+        providerOptions: settings.deepseekApiKey ? NO_THINKING : undefined,
+      },
+      onUpdate,
+    )
+    return answer
   }
 
   function shutdown(): void {
@@ -218,7 +255,7 @@ export function createCoach(options: { dataDir: string; settings: () => Promise<
     litert.stop()
   }
 
-  return { status: coachStatus, analyse: analysePosition, speak, shutdown }
+  return { status: coachStatus, analyse: analysePosition, speak, ask, shutdown }
 }
 
 export type Coach = ReturnType<typeof createCoach>

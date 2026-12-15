@@ -1,3 +1,4 @@
+import type { AskUpdate } from "@chess/game"
 import { contextBridge, type IpcRendererEvent, ipcRenderer } from "electron"
 import type { DesktopApi, Progress } from "../shared/api"
 
@@ -47,6 +48,18 @@ const api: DesktopApi = {
         ipcRenderer.off("coach:text", listener)
       }
     },
+    ask: async (input, onUpdate) => {
+      const id = ++lines
+      const listener = (_ipc: IpcRendererEvent, from: number, update: AskUpdate) => {
+        if (from === id) onUpdate(update)
+      }
+      ipcRenderer.on("coach:ask-update", listener)
+      try {
+        return await ipcRenderer.invoke("coach:ask", id, input)
+      } finally {
+        ipcRenderer.off("coach:ask-update", listener)
+      }
+    },
     deepseekKey: () => ipcRenderer.invoke("coach:deepseek-key"),
     setDeepseekKey: (key) => ipcRenderer.invoke("coach:set-deepseek-key", key),
   },
@@ -58,8 +71,9 @@ const api: DesktopApi = {
         (id) => ipcRenderer.invoke("games:from-chesscom", id, username, months),
         onProgress,
       ),
-    review: (pgn, onProgress) =>
-      withProgress((id) => ipcRenderer.invoke("games:review", id, pgn), onProgress),
+    review: (pgn, mode, onProgress) =>
+      withProgress((id) => ipcRenderer.invoke("games:review", id, pgn, mode), onProgress),
+    stopReview: () => ipcRenderer.send("games:stop-review"),
     legacy: () => ipcRenderer.invoke("games:legacy"),
   },
   puzzles: {

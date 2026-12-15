@@ -12,6 +12,7 @@ import {
   parseUciMove,
   RATING_MARK,
   type ReviewedMove,
+  type ReviewMode,
   readPgn,
   standingFor,
   type TrackedPiece,
@@ -20,7 +21,7 @@ import {
 } from "@chess/game"
 import type { GameRow } from "@chess/sync"
 import { CoachPanel, type CoachTag } from "@chess/ui"
-import { type ObservableParam, syncState, when } from "@legendapp/state"
+import { type ObservableParam, syncState } from "@legendapp/state"
 import { useValue } from "@legendapp/state/react"
 import { Link, useNavigate } from "@tanstack/react-router"
 import {
@@ -38,17 +39,17 @@ import { toast } from "@ui-sdk/react/toast"
 import { Chess, type Color, type Move, type Square } from "chess.js"
 import { useEffect, useMemo, useRef, useState } from "react"
 import type { CoachAnalysis, Progress, Puzzle } from "../../../shared/api"
-import { AppHeader } from "../components/AppHeader"
+import { AppHeader, Icon } from "../components/AppHeader"
+import { AskPanel } from "../components/AskPanel"
 import { DesktopBoard } from "../components/DesktopBoard"
+import { ReviewModeMenu } from "../components/ReviewModeMenu"
 import { secondaryButton } from "../components/styles"
 import { useGame } from "../data/hooks"
-import { auth$, library } from "../data/library"
+import { library } from "../data/library"
 import { playEndSound, playMoveSound } from "../game/board-sounds"
 import { IrisSpeaker } from "../game/iris-speaker"
 import { useSettings } from "../settings"
 import { formatDate, opponentOf, outcomeFor } from "./Games"
-
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 type Position = { pieces: TrackedPiece[]; check: Square | null }
 
@@ -87,15 +88,12 @@ function load(game: GameRow): Loaded | null {
   const parsed = readPgn(game.pgn)
   if (!parsed) return null
   const moves = parsed.chess.history({ verbose: true })
-  const replay = new Chess()
-  let pieces = trackPieces(replay)
+  let pieces = trackPieces(new Chess())
   const positions: Position[] = [{ pieces, check: null }]
   for (const move of moves) {
     pieces = applyTrackedMove(pieces, move)
-    replay.move(move.san)
-    const king = replay.inCheck()
-      ? (pieces.find((piece) => piece.type === "k" && piece.color === replay.turn())?.square ??
-        null)
+    const king = /[+#]$/.test(move.san)
+      ? (pieces.find((piece) => piece.type === "k" && piece.color !== move.color)?.square ?? null)
       : null
     positions.push({ pieces, check: king })
   }
@@ -120,29 +118,58 @@ export function ReviewScreen({ gameId }: { gameId: string }) {
   const ready = useValue(() => syncState(library.games$).isPersistLoaded.get())
   const game = useGame(gameId)
   const review = useValue(() => library.review(gameId))
+  const { settings } = useSettings()
+  const [requested, setRequested] = useState<ReviewMode | null>(null)
+  const [failed, setFailed] = useState(false)
+  const generation = useRef(0)
   const [progress, setProgress] = useState<Progress | null>(null)
   const [ply, setPly] = useState(0)
   const loaded = useMemo(() => (game ? load(game) : null), [game])
 
-  // A review saved on this device or another one is used as is; otherwise Stockfish makes one.
+  // Check the local copy first. A review arriving from sync supersedes the local search.
+  const persisted = useValue(() =>
+    syncState(library.reviews$[gameId] as ObservableParam).isPersistLoaded.get(),
+  )
+  const pgn = ready && persisted ? game?.pgn : undefined
+  const mode = requested ?? (review ? null : settings.reviewMode)
+  function changeMode(next: ReviewMode) {
+    generation.current++
+    window.api.games.stopReview()
+    setProgress(null)
+    setFailed(false)
+    setRequested(review?.mode === next ? null : next)
+  }
   useEffect(() => {
+    if (!pgn || !mode || failed) return
+    const job = ++generation.current
     let live = true
-    void (async () => {
-      const state = syncState(library.reviews$[gameId] as ObservableParam)
-      await when(() => state.isPersistLoaded.get())
-      if (auth$.connected.peek()) await Promise.race([when(() => state.isLoaded.get()), wait(5000)])
-      const game = library.game(gameId)
-      if (!game || library.review(gameId)) return
-      const done = await window.api.games.review(game.pgn, (next) => live && setProgress(next))
-      if (done) library.saveReview(gameId, done)
-      if (live) setProgress(null)
-    })().catch((error: unknown) => {
-      if (live) toast("Couldn’t review this game", { description: String(error) })
-    })
+    void window.api.games
+      .review(pgn, mode, (next) => {
+        if (live && job === generation.current)
+          setProgress((prev) => ({ ...next, preview: next.preview ?? prev?.preview }))
+      })
+      .then((done) => {
+        if (!done || job !== generation.current) return
+        if (requested || !library.review(gameId)) library.saveReview(gameId, done)
+        if (live) {
+          setProgress(null)
+          setRequested(null)
+        }
+      })
+      .catch((error: unknown) => {
+        if (!live || job !== generation.current) return
+        setFailed(true)
+        setProgress(null)
+        if (library.review(gameId)) setRequested(null)
+        toast("Couldn’t review this game", { description: String(error) })
+      })
     return () => {
       live = false
+      // Let the review finish in the background unless it was synced or deleted.
+      if ((!requested && library.review(gameId)) || !library.game(gameId))
+        window.api.games.stopReview()
     }
-  }, [gameId])
+  }, [gameId, pgn, mode, requested, failed])
 
   if (ready && !game) {
     return (
@@ -158,7 +185,16 @@ export function ReviewScreen({ gameId }: { gameId: string }) {
   }
   if (!loaded) return <Shell />
   return (
-    <ReviewBody loaded={loaded} review={review} progress={progress} ply={ply} setPly={setPly} />
+    <ReviewBody
+      loaded={loaded}
+      review={requested ? null : review}
+      mode={mode ?? review?.mode ?? null}
+      changeMode={changeMode}
+      failed={failed}
+      progress={progress}
+      ply={ply}
+      setPly={setPly}
+    />
   )
 }
 
@@ -172,12 +208,18 @@ function Shell({ children }: { children?: React.ReactNode }) {
 }
 
 function ReviewBody({
+  mode,
+  changeMode,
+  failed,
   loaded,
   review,
   progress,
   ply,
   setPly,
 }: {
+  mode: ReviewMode | null
+  changeMode: (next: ReviewMode) => void
+  failed: boolean
   loaded: Loaded
   review: GameReview | null
   progress: Progress | null
@@ -189,17 +231,18 @@ function ReviewBody({
   const { settings } = useSettings()
   const player = game.player
   const last = moves.length
-  const reviewed = review?.moves[ply - 1] ?? null
+  const visible = review ?? progress?.preview
+  const reviewed = visible?.moves[ply - 1] ?? null
   const move = moves[ply - 1] ?? null
 
   const keys = useMemo(
     () =>
-      review
-        ? review.moves.flatMap((reviewedMove, i) =>
+      visible
+        ? visible.moves.flatMap((reviewedMove, i) =>
             isKeyMoment(reviewedMove, player, reviewedMove.san) ? [i + 1] : [],
           )
         : [],
-    [review, player],
+    [visible, player],
   )
 
   const go = useRef(setPly)
@@ -236,6 +279,7 @@ function ReviewBody({
   }, [last])
 
   const coach = useIris({ loaded, review, ply })
+  const previewing = !review && !!visible
 
   const wrong =
     reviewed &&
@@ -247,7 +291,7 @@ function ReviewBody({
     reviewed && move && (wrong || (reviewed.rating === "best" && /x|\+|#/.test(move.san)))
 
   // On one of the person's mistakes they can replay the position and look for the better move.
-  const canTry = !!(best && reviewed && move && (!player || reviewed.color === player))
+  const canTry = !!(review && best && reviewed && move && (!player || reviewed.color === player))
   // Stockfish's lines before and after the mistake, for Iris to explain it.
   const [lines, setLines] = useState<{
     ply: number
@@ -351,13 +395,9 @@ function ReviewBody({
   return (
     <div className="flex h-screen overflow-hidden pt-(--header)">
       <AppHeader current="games" />
-      {/* The board takes the biggest square that fits between the title and the controls. */}
-      <main className="min-w-0 flex-1 px-8 py-6 [container-type:size]">
-        <section
-          aria-label="Board"
-          className="mx-auto flex h-full w-(--board) flex-col justify-center gap-3.5 [--board:min(100cqh_-_150px,100cqw,900px)]"
-        >
-          <div className="flex min-w-0 items-center gap-3">
+      <main className="min-w-0 flex-1 px-[clamp(12px,1.8vw,36px)] py-3">
+        <section aria-label="Board" className="flex h-full flex-col gap-2">
+          <div className="flex min-w-0 shrink-0 items-center gap-3">
             <Link
               to="/games"
               aria-label="Back to games"
@@ -397,9 +437,10 @@ function ReviewBody({
               </Button>
             )}
           </div>
-          <div className="rounded-[22px] bg-sunk p-3.5 shadow-[0_30px_60px_-30px_rgb(5_8_14/0.9)]">
+          <div className="board-stage">
             {retry ? (
               <DesktopBoard
+                fitOnRotate
                 pieces={retry.pieces}
                 orientation={player ?? retry.solver}
                 label={`Find a better move for ${retry.solver === "w" ? "White" : "Black"}.`}
@@ -418,6 +459,7 @@ function ReviewBody({
               />
             ) : (
               <DesktopBoard
+                fitOnRotate
                 pieces={positions[ply]?.pieces ?? []}
                 orientation={player ?? "w"}
                 label={
@@ -439,7 +481,7 @@ function ReviewBody({
             )}
           </div>
           {retry ? (
-            <div className="flex w-full items-center justify-between gap-3">
+            <div className="review-controls flex w-full shrink-0 items-center justify-between gap-3">
               <p className="m-0 min-w-0 truncate text-[15px] text-ink-soft">
                 {retry.status === "solved" || retry.status === "finished"
                   ? "That’s the move."
@@ -466,7 +508,7 @@ function ReviewBody({
               </div>
             </div>
           ) : (
-            <div className="flex w-full flex-wrap items-center justify-between gap-3">
+            <div className="review-controls flex min-h-12 w-full shrink-0 flex-wrap items-center justify-between gap-3">
               {canTry ? (
                 <div className="flex gap-2">
                   <Button className={brassButton} onClick={startRetry}>
@@ -534,25 +576,69 @@ function ReviewBody({
         className="flex w-[clamp(360px,34vw,440px)] shrink-0 flex-col gap-4 overflow-y-auto bg-panel px-7 pt-7 pb-6"
       >
         <div className="flex gap-2">
-          <Button className={`${secondaryButton} flex-1`} onClick={exportPgn}>
+          <ReviewModeMenu
+            scope="game"
+            value={mode}
+            onChange={(next) => {
+              setTrying(null)
+              setRevealed(false)
+              changeMode(next)
+            }}
+          />
+          <Button
+            className={secondaryButton}
+            aria-label="Export PGN"
+            title="Export PGN"
+            onClick={exportPgn}
+          >
             <DownloadIcon />
-            Export PGN
           </Button>
           <DeleteButton gameId={game.id} />
         </div>
-        <CoachPanel
-          mood={iris.mood}
-          tag={iris.tag}
-          line={iris.line}
-          pending={iris.pending}
-          streaming={iris.streaming}
-        />
-        {review ? (
-          <Summary game={game} review={review} ply={ply} onPick={go.current} />
+        {failed && !review && mode ? (
+          <Button className={secondaryButton} onClick={() => changeMode(mode)}>
+            Retry review
+          </Button>
         ) : (
-          <ReviewProgress progress={progress} />
+          <CoachPanel
+            mood={iris.mood}
+            tag={iris.tag}
+            line={
+              previewing
+                ? "Explore the graph or jump to a key moment. Move ratings may change as I check each position."
+                : iris.line
+            }
+            pending={iris.pending}
+            streaming={iris.streaming}
+          />
         )}
-        <MovesPanel moves={moves} review={review} keys={keys} ply={ply} onPick={go.current} />
+        {visible ? (
+          <Summary
+            game={game}
+            review={visible}
+            progress={previewing ? progress : null}
+            ply={ply}
+            onPick={go.current}
+          />
+        ) : (
+          !failed && <ReviewProgress progress={progress} />
+        )}
+        <MovesPanel
+          moves={moves}
+          review={visible ?? null}
+          keys={keys}
+          ply={ply}
+          onPick={go.current}
+          ask={
+            <AskPanel
+              ply={ply}
+              fen={move?.after ?? moves[0]?.before ?? new Chess().fen()}
+              move={move}
+              label={move ? moveLabel(move, ply) : null}
+              you={player}
+            />
+          }
+        />
       </aside>
     </div>
   )
@@ -588,6 +674,7 @@ function useIris({
     speaker.hush()
     const player = game.player
     if (!review) {
+      lines.current.clear()
       setState({
         mood: "thinking",
         tag: null,
@@ -685,8 +772,9 @@ function useIris({
         if (live) setState({ mood, tag, line: text, pending: false, streaming: true })
       })
       .then((line) => {
+        if (!live) return
         lines.current.set(ply, line)
-        if (live) setState({ mood, tag, line, pending: false, streaming: false })
+        setState({ mood, tag, line, pending: false, streaming: false })
       })
     return () => {
       live = false
@@ -717,21 +805,21 @@ function ReviewProgress({ progress }: { progress: Progress | null }) {
           style={{ width: `${Math.max(4, share * 100)}%` }}
         />
       </span>
-      <span className="text-[13px] text-ink-faint">
-        It only does this once; the review is saved.
-      </span>
+      <span className="text-[13px] text-ink-faint">The full review saves automatically.</span>
     </section>
   )
 }
 
 /** The graph of the game and both players' accuracy, in one card. */
 function Summary({
+  progress,
   game,
   review,
   ply,
   onPick,
 }: {
   game: GameRow
+  progress: Progress | null
   review: GameReview
   ply: number
   onPick: (ply: number) => void
@@ -758,7 +846,7 @@ function Summary({
     >
       <div className="flex items-baseline justify-between gap-3">
         <h2 id="graph-title" className="m-0 text-[15px] font-[650]">
-          How it went
+          {progress ? "Quick preview" : "How it went"}
         </h2>
         <span className="text-sm text-ink-faint tabular-nums">{leader}</span>
       </div>
@@ -808,18 +896,27 @@ function Summary({
           ) : null,
         )}
       </div>
-      <dl className="m-0 mt-1 grid grid-cols-2 gap-3">
-        {sides.map((side) => (
-          <div key={side.color} className="flex min-w-0 items-baseline justify-between gap-2">
-            <dt className="truncate text-[13px] text-ink-faint">
-              {side.name === "You" ? "Your accuracy" : side.name}
-            </dt>
-            <dd className="m-0 text-xl font-[750] tabular-nums [font-stretch:125%]">
-              {review.accuracy[side.color]}%
-            </dd>
-          </div>
-        ))}
-      </dl>
+      {progress ? (
+        <div className="mt-1 flex items-center justify-between gap-3 text-sm text-ink-soft">
+          <span>Checking positions</span>
+          <span className="tabular-nums text-brass">
+            {progress.done} of {progress.total}
+          </span>
+        </div>
+      ) : (
+        <dl className="m-0 mt-1 grid grid-cols-2 gap-3">
+          {sides.map((side) => (
+            <div key={side.color} className="flex min-w-0 items-baseline justify-between gap-2">
+              <dt className="truncate text-[13px] text-ink-faint">
+                {side.name === "You" ? "Your accuracy" : side.name}
+              </dt>
+              <dd className="m-0 text-xl font-[750] tabular-nums [font-stretch:125%]">
+                {review.accuracy[side.color]}%
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
     </section>
   )
 }
@@ -843,12 +940,15 @@ function MovesPanel({
   keys,
   ply,
   onPick,
+  ask,
 }: {
   moves: readonly Move[]
   review: GameReview | null
   keys: readonly number[]
   ply: number
   onPick: (ply: number) => void
+  /** The chat about the position on the board. */
+  ask: React.ReactNode
 }) {
   const panel = useRef<HTMLDivElement>(null)
   // biome-ignore lint/correctness/useExhaustiveDependencies: scrolls when the current move changes
@@ -894,6 +994,9 @@ function MovesPanel({
         <TabsTab value="moments" className={tab} disabled={!review}>
           Key moments{review ? ` (${keys.length})` : ""}
         </TabsTab>
+        <TabsTab value="ask" className={tab}>
+          Ask Iris
+        </TabsTab>
       </TabsList>
       <TabsPanel value="moves" className={list}>
         <ol className="m-0 list-none text-[15px] tabular-nums">
@@ -937,6 +1040,9 @@ function MovesPanel({
           </ul>
         )}
       </TabsPanel>
+      <TabsPanel value="ask" keepMounted className="flex min-h-0 flex-1 flex-col">
+        {ask}
+      </TabsPanel>
     </Tabs>
   )
 }
@@ -951,7 +1057,9 @@ function DeleteButton({ gameId }: { gameId: string }) {
         void navigate({ to: "/games" })
       }}
     >
-      <AlertDialogTrigger className={secondaryButton}>Delete</AlertDialogTrigger>
+      <AlertDialogTrigger className={secondaryButton} aria-label="Delete game" title="Delete game">
+        <Icon path="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7" size={18} />
+      </AlertDialogTrigger>
       <AlertDialogBackdrop className="popup fixed inset-0 bg-[rgb(10_14_22/0.6)]" />
       <AlertDialogContent className="popup fixed top-1/2 left-1/2 m-0 w-[400px] -translate-1/2 rounded-2xl border border-line-strong bg-panel p-6 text-ink shadow-2xl">
         <AlertDialogTitle className="m-0 text-xl font-bold">Delete this game?</AlertDialogTitle>

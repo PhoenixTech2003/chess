@@ -25,6 +25,7 @@ import { useMemo, useState } from "react"
 import type { GameSource, ImportedGames, ImportResult, Progress } from "../../../shared/api"
 import { SignInDialog } from "../components/Account"
 import { AppHeader } from "../components/AppHeader"
+import { ReviewModeMenu } from "../components/ReviewModeMenu"
 import { secondaryButton, segmented, segmentedIndicator } from "../components/styles"
 import { useAuth, useGames } from "../data/hooks"
 import { auth, library } from "../data/library"
@@ -96,6 +97,7 @@ const RESULT_CLASS: Record<NonNullable<Outcome>, string> = {
 
 export function GamesScreen() {
   const games = useGames()
+  const { settings, update } = useSettings()
   const [filter, setFilter] = useState<Filter>("all")
   const [query, setQuery] = useState("")
 
@@ -122,7 +124,14 @@ export function GamesScreen() {
               <h1 className="m-0 text-[32px] font-[750] [font-stretch:112%]">Games</h1>
               <p className="m-0 text-[15px] text-ink-faint">{countText(games)}</p>
             </div>
-            <ImportDialog />
+            <div className="flex items-center gap-2">
+              <ReviewModeMenu
+                scope="default"
+                value={settings.reviewMode}
+                onChange={(reviewMode) => void update({ reviewMode })}
+              />
+              <ImportDialog />
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3">

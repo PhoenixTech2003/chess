@@ -31,4 +31,5 @@ const coach = createCoach({
 export const analysePosition = coach.analyse
 export const coachStatus = coach.status
 export const speak = coach.speak
+export const askCoach = coach.ask
 export const shutdownCoach = coach.shutdown

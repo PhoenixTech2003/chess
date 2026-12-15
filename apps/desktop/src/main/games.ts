@@ -2,10 +2,9 @@ import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import type { GameInfo, GameReview } from "@chess/game"
-import { gamesFromChessCom as fromChessCom, reviewPgn as review } from "@chess/node"
+import { gamesFromChessCom as fromChessCom } from "@chess/node"
 import { app } from "electron"
 import type { LegacyLibrary } from "../shared/api"
-import { analysePosition } from "./coach"
 
 export { gamesFromPgnText } from "@chess/node"
 
@@ -14,9 +13,6 @@ export const gamesFromChessCom = (
   months: number | null,
   onProgress: (done: number, total: number, month: string) => void,
 ) => fromChessCom(username, months, onProgress, "Chess desktop app")
-
-export const reviewPgn = (pgn: string, onProgress: (done: number, total: number) => void) =>
-  review(pgn, onProgress, analysePosition)
 
 type LegacyGame = {
   source: GameInfo["source"]

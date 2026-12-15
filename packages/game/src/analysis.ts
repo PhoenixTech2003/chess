@@ -14,7 +14,11 @@ export type ReviewedMove = {
   best: string | null
 }
 
+export const REVIEW_MODES = ["fast", "balanced", "deep"] as const
+export type ReviewMode = (typeof REVIEW_MODES)[number]
+
 export type GameReview = {
+  mode?: ReviewMode
   /** White's score in centipawns, for the start and after every move. */
   evals: number[]
   moves: ReviewedMove[]
@@ -22,7 +26,7 @@ export type GameReview = {
   accuracy: { w: number; b: number }
 }
 
-/** How deep Stockfish searches each position when reviewing a game. */
+/** Search depth for the mobile engine. */
 export const REVIEW_DEPTH = 18
 
 /** White's chance of winning, 0 to 100, from its score: the curve chess.com and Lichess use. */

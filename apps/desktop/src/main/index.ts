@@ -1,6 +1,9 @@
 import { readFile, writeFile } from "node:fs/promises"
 import { setDefaultAutoSelectFamilyAttemptTimeout } from "node:net"
 import { join } from "node:path"
+import { processTransport } from "@chess/engine/node"
+import { REVIEW_MODES, type ReviewMode } from "@chess/game"
+import { createReviewer } from "@chess/node"
 import { app, BrowserWindow, dialog, ipcMain } from "electron"
 import icon from "../../build/icon.png?asset"
 import type {
@@ -12,6 +15,7 @@ import type {
 } from "../shared/api"
 import {
   analysePosition,
+  askCoach,
   coachStatus,
   deepseekKeyStatus,
   setDeepseekKey,
@@ -19,7 +23,7 @@ import {
   speak,
 } from "./coach"
 import { bestMove, engineStatus, newGame, shutdownEngine, stopSearch } from "./engine"
-import { gamesFromChessCom, gamesFromPgnText, legacyLibrary, reviewPgn } from "./games"
+import { gamesFromChessCom, gamesFromPgnText, legacyLibrary } from "./games"
 import { nextPuzzle } from "./puzzles"
 import { loadSession, saveSession } from "./session"
 import { loadSettings, saveSettings } from "./settings"
@@ -79,6 +83,11 @@ ipcMain.handle("coach:set-deepseek-key", async (_event, key: unknown) => {
   return deepseekKeyStatus()
 })
 ipcMain.handle("coach:analyse", (_event, moves: string[]) => analysePosition(moves))
+ipcMain.handle("coach:ask", (ipc, id: number, input: unknown) =>
+  askCoach(input, (update) => {
+    if (!ipc.sender.isDestroyed()) ipc.sender.send("coach:ask-update", id, update)
+  }),
+)
 ipcMain.handle("coach:speak", (ipc, id: number, event: CoachEvent) =>
   speak(event, (text) => {
     if (!ipc.sender.isDestroyed()) ipc.sender.send("coach:text", id, text)
@@ -116,12 +125,17 @@ ipcMain.handle(
     )
   },
 )
-ipcMain.handle("games:review", (ipc, job: number, pgn: unknown) => {
-  if (typeof pgn !== "string") return null
-  return reviewPgn(pgn, (done, total) => {
-    if (!ipc.sender.isDestroyed()) ipc.sender.send("games:progress", job, { done, total })
+const reviewer = createReviewer(processTransport)
+ipcMain.handle("games:review", async (ipc, job: number, pgn: unknown, reviewMode: ReviewMode) => {
+  if (typeof pgn !== "string" || !REVIEW_MODES.includes(reviewMode))
+    throw new Error("Invalid review request.")
+  const settings = await loadSettings()
+  if (ipc.sender.isDestroyed()) return null
+  return reviewer.review(pgn, { ...settings, reviewMode }, (progress) => {
+    if (!ipc.sender.isDestroyed()) ipc.sender.send("games:progress", job, progress)
   })
 })
+ipcMain.on("games:stop-review", () => reviewer.stop())
 ipcMain.handle("games:legacy", () => legacyLibrary())
 ipcMain.handle("puzzles:next", (_event, theme: PuzzleTheme, difficulty: PuzzleDifficulty) =>
   nextPuzzle(theme, difficulty),
@@ -153,12 +167,14 @@ app.whenReady().then(() => {
 })
 
 app.on("window-all-closed", () => {
+  reviewer.stop()
   shutdownEngine()
   shutdownCoach()
   if (process.platform !== "darwin") app.quit()
 })
 
 app.on("before-quit", () => {
+  reviewer.stop()
   shutdownEngine()
   shutdownCoach()
 })

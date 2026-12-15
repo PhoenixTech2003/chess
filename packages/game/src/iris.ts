@@ -1,4 +1,5 @@
-import { Chess, type Move } from "chess.js"
+import { Chess, type Color, type Move, type PieceSymbol } from "chess.js"
+import { leftLoose, spokenMove, spokenPieces } from "./ask"
 import type { MoveRating, Standing } from "./review"
 import { parseUciMove } from "./uci"
 
@@ -247,25 +248,141 @@ export function irisPrompt(event: IrisEvent, start?: string): string {
   ].join("\n")
 }
 
-/** The sharp profile's prompt: the simple one plus the real moves and what she said lately. */
-export function irisSharpPrompt(event: IrisEvent, recent: readonly string[] = []): string {
+/** A SAN move from `fen`, played by chess.js; null when it isn't legal there. */
+function playSan(fen: string, san: string | null): Move | null {
+  if (!san) return null
+  try {
+    return new Chess(fen).move(san)
+  } catch {
+    return null
+  }
+}
+
+/** The side your friend plays, from who made the move. */
+const friendOf = (event: IrisEvent, move: Move): Color =>
+  event.mover === "player" ? move.color : move.color === "w" ? "b" : "w"
+
+/** The sharp profile's prompt: the simple one plus the real moves and what she said lately.
+ * The moves are said from your friend's side with no squares ("your knight takes their pawn"),
+ * the way she talks, and the pieces are counted, so she has nothing to decode or guess. */
+export function irisSharpPrompt(
+  event: IrisEvent,
+  recent: readonly string[] = [],
+  start?: string,
+): string {
   const board = event.board
   const whose = event.mover === "player" ? "your friend's" : "their opponent's"
+  const played = board && playSan(board.fen, board.played)
+  const friend = played && friendOf(event, played)
+  const best = board && playSan(board.fen, board.best)
+  const reply = board && played && playSan(played.after, board.reply)
   return [
-    ...(board
+    ...(board && played && friend
       ? [
-          `The position before the move (FEN): ${board.fen}`,
-          `The move, ${whose}: ${board.played}`,
-          ...(board.best ? [`The better move, shown by the gold arrow: ${board.best}`] : []),
-          ...(board.reply ? [`Their opponent's best answer now: ${board.reply}`] : []),
+          'In these facts "your" means your friend\'s and "their" means their opponent\'s.',
+          `Before the move: ${spokenPieces(board.fen, friend)}`,
+          `The move, ${whose}: ${spokenMove(played, friend)}.`,
+          ...(best
+            ? [`The better move, shown by the gold arrow: ${spokenMove(best, friend)}.`]
+            : []),
+          ...(reply
+            ? [
+                `${reply.color === friend ? "Your friend's" : "Their opponent's"} best answer now: ${spokenMove(reply, friend)}.`,
+              ]
+            : []),
           "Put any of this in plain words, never in notation.",
         ]
       : []),
     ...(recent.length
       ? [`You said these lately, so say something new: ${recent.map((l) => `"${l}"`).join(" ")}`]
       : []),
-    irisPrompt(event),
+    irisPrompt(event, start),
   ].join("\n")
+}
+
+/**
+ * What Gemma is asked for a move. With the board it gets the same facts as the sharp profile
+ * (every piece in words, the moves spelled out) and may name pieces; without it, the simple
+ * profile that only hears the rating. `start` keeps it from opening the same way twice.
+ */
+export function irisGemmaRequest(event: IrisEvent, start: string, recent: readonly string[] = []) {
+  const pieces = irisPieces(event)
+  return pieces
+    ? {
+        system: IRIS_SHARP_SYSTEM,
+        prompt: irisSharpPrompt(event, recent, start),
+        profile: "sharp" as const,
+        pieces,
+        maxOutputTokens: 90,
+      }
+    : {
+        system: IRIS_SYSTEM,
+        prompt: irisPrompt(event, start),
+        profile: "simple" as const,
+        pieces: null,
+        maxOutputTokens: 60,
+      }
+}
+
+/** The pieces each side has, so a line can't talk about one that isn't there. */
+export type IrisPieces = {
+  yours: ReadonlySet<PieceSymbol>
+  theirs: ReadonlySet<PieceSymbol>
+  standing: Standing
+  /** Your friend's move and how it was rated; null for their opponent's. */
+  rating: MoveRating | null
+  /** The move left the piece it moved to be taken, so "sacrifice" can be true. */
+  gaveSomething: boolean
+}
+
+/** What your friend and their opponent each have on the board before the move. */
+export function irisPieces(event: IrisEvent): IrisPieces | null {
+  const board = event.board
+  if (!board) return null
+  try {
+    const played = new Chess(board.fen).move(board.played)
+    const mover = played.color
+    const friend = event.mover === "player" ? mover : mover === "w" ? "b" : "w"
+    const yours = new Set<PieceSymbol>()
+    const theirs = new Set<PieceSymbol>()
+    for (const row of new Chess(board.fen).board()) {
+      for (const piece of row) if (piece) (piece.color === friend ? yours : theirs).add(piece.type)
+    }
+    return {
+      yours,
+      theirs,
+      standing: event.standing,
+      rating: event.mover === "player" ? event.rating : null,
+      gaveSomething: leftLoose(played),
+    }
+  } catch {
+    return null
+  }
+}
+
+const PIECE_TYPE: Record<string, PieceSymbol> = {
+  king: "k",
+  queen: "q",
+  rook: "r",
+  bishop: "b",
+  knight: "n",
+  pawn: "p",
+}
+const OWNED_PIECE = /\b(your|their|its)\s+(?:\w+\s+)?(king|queen|rook|bishop|knight|pawn)s?\b/gi
+const ANY_PIECE = /\b(king|queen|rook|bishop|knight|pawn)s?\b/gi
+
+/** A piece named that the side it belongs to doesn't have, like "your queen" after it's gone. */
+function namesMissingPiece(text: string, pieces: IrisPieces): boolean {
+  for (const [, owner, name] of text.matchAll(OWNED_PIECE)) {
+    const type = PIECE_TYPE[name?.toLowerCase() ?? ""]
+    const side = owner?.toLowerCase() === "your" ? pieces.yours : pieces.theirs
+    if (type && owner?.toLowerCase() !== "its" && !side.has(type)) return true
+  }
+  for (const [, name] of text.matchAll(ANY_PIECE)) {
+    const type = PIECE_TYPE[name?.toLowerCase() ?? ""]
+    if (type && !pieces.yours.has(type) && !pieces.theirs.has(type)) return true
+  }
+  return false
 }
 
 // Squares and coordinates (e4, h8), piece moves (Nf3, Bxf7), castling and move numbers.
@@ -304,7 +421,43 @@ const LIMITS: Record<IrisProfile, { sentences: number; chars: number }> = {
   sharp: { sentences: 3, chars: 280 },
 }
 
-const breaksRules = (text: string, arrow: boolean, profile: IrisProfile) =>
+// Saying the game stands the other way round from how it does.
+const SAYS_BEHIND =
+  /\b(you'?re|you are)\s+(\w+\s+)?(losing|lost|behind)\b|\bthey'?re\s+(\w+\s+)?(winning|ahead)\b|\byou (just )?lost\b/i
+const SAYS_AHEAD =
+  /\b(you'?re|you are)\s+(\w+\s+)?(winning|ahead)\b|\bthey'?re\s+(\w+\s+)?(losing|lost|behind)\b|\byou (just )?won\b/i
+// A king is never given up, taken or traded.
+const KING_LOST =
+  /\b(gave (up|away)|giv\w* (up|away)|sacrific\w*|lost|los\w*|hang\w*|trad\w*|took|tak\w*|captur\w*) (your|their|the|his|her) king\b/i
+
+// Calling a move bad, or good, against its rating.
+const SAYS_BAD = /\b(mistake|blunder|for nothing|gave (it )?away|bad move|let them take)\b/i
+const SAYS_GOOD = /\b(brilliant|great move|nice move|good move|killer move|well played)\b/i
+
+/** A line that gets the facts it was given wrong: how the game stands, how good the move was,
+ * a sacrifice that gave nothing, or a king that's lost. */
+function contradicts(text: string, facts: IrisPieces): boolean {
+  const ahead = facts.standing === "winning" || facts.standing === "better"
+  const behind = facts.standing === "losing" || facts.standing === "worse"
+  const good = facts.rating === "best" || facts.rating === "good"
+  const bad = facts.rating === "mistake" || facts.rating === "blunder"
+  return (
+    KING_LOST.test(text) ||
+    (!facts.gaveSomething && /\bsacrific/i.test(text)) ||
+    (good && SAYS_BAD.test(text)) ||
+    (bad && SAYS_GOOD.test(text)) ||
+    (ahead && SAYS_BEHIND.test(text)) ||
+    (behind && SAYS_AHEAD.test(text))
+  )
+}
+
+const breaksRules = (
+  text: string,
+  arrow: boolean,
+  profile: IrisProfile,
+  pieces: IrisPieces | null,
+) =>
+  (pieces !== null && (namesMissingPiece(text, pieces) || contradicts(text, pieces))) ||
   NAMES_OPPONENT.test(text) ||
   NOTATION.test(text) ||
   HARSH.test(text) ||
@@ -325,10 +478,11 @@ export function cleanIrisLine(
   raw: string,
   arrow = false,
   profile: IrisProfile = "simple",
+  pieces: IrisPieces | null = null,
 ): string | null {
   if (BANNED.test(raw)) return null
   const text = tidy(raw)
-  if (!text || breaksRules(text, arrow, profile)) return null
+  if (!text || breaksRules(text, arrow, profile, pieces)) return null
   const limit = LIMITS[profile]
   const line = firstSentences(text, limit.sentences)
   if (line.length < 4 || line.length > limit.chars) return null
@@ -348,14 +502,19 @@ export type IrisDraft = {
  * Checks a reply while it streams. A word only appears once the next one has started, so a
  * square name or a piece of advice is caught before any of it is shown.
  */
-export function irisDraft(raw: string, arrow = false, profile: IrisProfile = "simple"): IrisDraft {
+export function irisDraft(
+  raw: string,
+  arrow = false,
+  profile: IrisProfile = "simple",
+  pieces: IrisPieces | null = null,
+): IrisDraft {
   const limit = LIMITS[profile]
   const cut = raw.search(/\s\S*$/)
   const whole = cut === -1 ? "" : raw.slice(0, cut)
   if (BANNED.test(raw)) return { shown: "", ok: false, done: true }
   const text = tidy(whole)
   if (!text) return { shown: "", ok: true, done: false }
-  if (breaksRules(text, arrow, profile) || text.length > limit.chars) {
+  if (breaksRules(text, arrow, profile, pieces) || text.length > limit.chars) {
     return { shown: "", ok: false, done: true }
   }
   const sentences = text.match(/[^.!?]+[.!?]+/g) ?? []

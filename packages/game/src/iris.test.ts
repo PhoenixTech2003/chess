@@ -5,6 +5,8 @@ import {
   fallbackIrisLine,
   irisBoard,
   irisDraft,
+  irisGemmaRequest,
+  irisPieces,
   irisPrompt,
   irisSharpPrompt,
   irisStarts,
@@ -170,8 +172,11 @@ describe("sharp profile", () => {
 
   test("the prompt carries the moves and what she said lately", () => {
     const prompt = irisSharpPrompt({ ...blunder, board }, ["Ouch."])
-    expect(prompt).toContain("Qh5")
-    expect(prompt).toContain("gold arrow: Nf3")
+    expect(prompt).toContain("The move, your friend's: your queen moves: it attacks their pawn")
+    expect(prompt).toContain("gold arrow: your knight moves")
+    expect(prompt).toContain("Their opponent's best answer now: their knight moves")
+    expect(prompt).toContain("You have: king, queen, 2 rooks, 2 bishops, 2 knights and 8 pawns.")
+    expect(prompt).not.toMatch(/\b[a-h][1-8]\b/)
     expect(prompt).toContain('"Ouch."')
   })
 
@@ -182,5 +187,48 @@ describe("sharp profile", () => {
     expect(cleanIrisLine("Your queen to h5? Bold.", true, "sharp")).toBeNull()
     expect(cleanIrisLine("Qh5 is bold.", true, "sharp")).toBeNull()
     expect(cleanIrisLine("Stockfish saw that.", true, "sharp")).toBeNull()
+  })
+})
+
+describe("Gemma with the board", () => {
+  const chess = new Chess("4k3/8/8/8/8/8/3P4/R3K3 w - - 0 1")
+  const move = chess.move("Ra8+")
+  const event = { ...blunder, rating: "best", board: irisBoard({ move }) } as const
+
+  test("gets the board in words and may name pieces", () => {
+    const request = irisGemmaRequest(event, "Okay, I see you")
+    expect(request.profile).toBe("sharp")
+    expect(request.prompt).toContain("You have: king, rook and pawn. They have: king.")
+    expect(request.prompt).toContain("your rook moves, with check")
+    expect(request.prompt).toContain('Start with "Okay, I see you"')
+    expect(irisGemmaRequest(blunder, "Ugh, you").profile).toBe("simple")
+  })
+
+  test("can't talk about a piece a side doesn't have", () => {
+    const pieces = irisPieces(event)
+    expect(
+      cleanIrisLine("Your rook just checked their king.", false, "sharp", pieces),
+    ).not.toBeNull()
+    expect(cleanIrisLine("Your queen is looking good.", false, "sharp", pieces)).toBeNull()
+    expect(cleanIrisLine("Their rook is in trouble.", false, "sharp", pieces)).toBeNull()
+    expect(cleanIrisLine("Watch out for the knight.", false, "sharp", pieces)).toBeNull()
+  })
+
+  test("can't contradict how the game stands, or give up a king", () => {
+    const pieces = irisPieces({ ...event, standing: "winning" })
+    expect(cleanIrisLine("Nice, you're winning now.", false, "sharp", pieces)).not.toBeNull()
+    expect(
+      cleanIrisLine("Ouch, they're definitely winning now.", false, "sharp", pieces),
+    ).toBeNull()
+    expect(
+      cleanIrisLine("You just gave up your king for nothing.", false, "sharp", pieces),
+    ).toBeNull()
+  })
+
+  test("can't call a good move bad, or a check a sacrifice", () => {
+    const pieces = irisPieces(event)
+    expect(cleanIrisLine("That rook move was a big mistake.", false, "sharp", pieces)).toBeNull()
+    expect(cleanIrisLine("What a rook sacrifice.", false, "sharp", pieces)).toBeNull()
+    expect(cleanIrisLine("Okay, that rook check was sharp.", false, "sharp", pieces)).not.toBeNull()
   })
 })

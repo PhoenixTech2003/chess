@@ -26,6 +26,7 @@ export type SearchRequest = {
   movetimeMs?: number
   /** Search to this depth instead of for a fixed time (analysis only). */
   depth?: number
+  nodes?: number
   clock?: { wtime: number; btime: number; winc: number; binc: number }
 }
 
@@ -115,7 +116,7 @@ export class UciEngine {
     return move
   }
 
-  /** Searches for a fixed time (or to `depth`) and returns the best move with the score of the last full line. */
+  /** Returns the best move and the score of the last full line. */
   async analyse(request: SearchRequest): Promise<Analysis> {
     this.setPosition(request)
     let score: EngineScore = { cp: 0 }
@@ -129,12 +130,40 @@ export class UciEngine {
       }
       return line.startsWith("bestmove")
     }, null)
-    this.send(
-      request.depth ? `go depth ${request.depth}` : `go movetime ${request.movetimeMs ?? 300}`,
-    )
+    if (request.nodes) this.send(`go nodes ${request.nodes}`)
+    else if (request.depth) this.send(`go depth ${request.depth}`)
+    else this.send(`go movetime ${request.movetimeMs ?? 300}`)
     const move = (await done).split(/\s+/)[1]
     const bestMove = move && move !== "(none)" ? move : null
     return { bestMove, score, pv: bestMove && pv[0] !== bestMove ? [bestMove] : pv }
+  }
+
+  /** Stockfish's best `count` lines, best first, each with its score for the side to move. */
+  async analyseLines(
+    request: SearchRequest,
+    count: number,
+  ): Promise<{ score: EngineScore; pv: string[] }[]> {
+    this.send(`setoption name MultiPV value ${count}`)
+    this.setPosition(request)
+    const lines: { score: EngineScore; pv: string[] }[] = []
+    const done = this.waitFor((line) => {
+      const found = line.startsWith("info ")
+        ? /\bmultipv (\d+)\b.*\bscore (cp|mate) (-?\d+)\b.*? pv (.+)$/.exec(line)
+        : null
+      if (found && !/\b(lower|upper)bound\b/.test(line)) {
+        const score = found[2] === "cp" ? { cp: Number(found[3]) } : { mate: Number(found[3]) }
+        lines[Number(found[1]) - 1] = { score, pv: (found[4] ?? "").trim().split(/\s+/) }
+      }
+      return line.startsWith("bestmove")
+    }, null)
+    if (request.depth) this.send(`go depth ${request.depth}`)
+    else this.send(`go movetime ${request.movetimeMs ?? 1000}`)
+    try {
+      await done
+    } finally {
+      if (this.transport) this.send("setoption name MultiPV value 1")
+    }
+    return lines.filter(Boolean)
   }
 
   stopSearch(): void {

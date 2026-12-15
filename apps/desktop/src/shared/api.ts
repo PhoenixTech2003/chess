@@ -1,4 +1,6 @@
 import type {
+  AskInput,
+  AskUpdate,
   BoardTheme,
   GameInfo,
   GameReview,
@@ -6,6 +8,7 @@ import type {
   Puzzle,
   PuzzleDifficulty,
   PuzzleTheme,
+  ReviewMode,
   Score,
 } from "@chess/game"
 
@@ -26,6 +29,7 @@ export type Settings = {
   enginePath: string
   threads: number
   hashMb: number
+  reviewMode: ReviewMode
   pace: Pace
   board3D: boolean
   medievalPieces: boolean
@@ -59,6 +63,7 @@ export const DEFAULT_SETTINGS: Settings = {
   enginePath: "stockfish",
   threads: 2,
   hashMb: 128,
+  reviewMode: "balanced",
   pace: "natural",
   board3D: false,
   medievalPieces: true,
@@ -104,7 +109,7 @@ export type CoachEvent = IrisEvent
 /** Games read from PGN or chess.com, ready for the library, and how many couldn't be read. */
 export type ImportedGames = { games: GameInfo[]; skipped: number }
 export type ImportResult = { added: number; skipped: number }
-export type Progress = { done: number; total: number; label?: string }
+export type Progress = { done: number; total: number; label?: string; preview?: GameReview }
 
 /** What earlier versions kept in games.db, moved into the synced library once. */
 export type LegacyLibrary = {
@@ -130,6 +135,9 @@ export type DesktopApi = {
     analyse(moves: readonly string[]): Promise<CoachAnalysis>
     /** Streams a line: `onText` gets what may be shown so far; resolves with the final line. */
     speak(event: CoachEvent, onText: (text: string) => void): Promise<string>
+    /** Answers a question about a position from Stockfish's lines: `onUpdate` gets the lines
+     * first, then the checked answer as it grows. */
+    ask(input: AskInput, onUpdate: (update: AskUpdate) => void): Promise<AskUpdate>
     /** Whether a DeepSeek key is saved, and whether the OS keychain encrypts it. */
     deepseekKey(): Promise<DeepseekKeyStatus>
     /** Saves the DeepSeek key (encrypted), or removes it with null. */
@@ -146,7 +154,12 @@ export type DesktopApi = {
       onProgress: (progress: Progress) => void,
     ): Promise<ImportedGames>
     /** Stockfish reviews every move of a game. */
-    review(pgn: string, onProgress: (progress: Progress) => void): Promise<GameReview | null>
+    review(
+      pgn: string,
+      mode: ReviewMode,
+      onProgress: (progress: Progress) => void,
+    ): Promise<GameReview | null>
+    stopReview(): void
     /** The games.db from earlier versions, read once to move into the synced library. */
     legacy(): Promise<LegacyLibrary>
   }

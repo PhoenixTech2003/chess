@@ -315,11 +315,11 @@ export function PuzzleRunScreen({
               </Button>
             </div>
           </div>
-          <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-1 place-items-center [container-type:size] [&>.board-3d]:h-full [&>.board-3d]:aspect-auto">
+          <div className="board-stage">
             {settings.board3D ? (
               board
             ) : (
-              <div className="relative size-[min(100cqw,100cqh)] overflow-hidden rounded-lg shadow-xl">
+              <div className="relative overflow-hidden rounded-lg shadow-xl">
                 <AnimatePresence initial={false} mode="popLayout">
                   <motion.div
                     key={puzzle?.id ?? "waiting"}

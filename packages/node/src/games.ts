@@ -1,15 +1,4 @@
-import type { Analysis } from "@chess/engine"
-import {
-  buildReview,
-  type GameInfo,
-  type GameReview,
-  gameFromPgn,
-  type PositionAnalysis,
-  REVIEW_DEPTH,
-  readChessCom,
-  readPgn,
-  splitPgn,
-} from "@chess/game"
+import { type GameInfo, gameFromPgn, readChessCom, splitPgn } from "@chess/game"
 
 /** Reads the games in a PGN file's text; `me` tells which side the person played. */
 export function gamesFromPgnText(
@@ -51,26 +40,4 @@ export async function gamesFromChessCom(
     { "user-agent": userAgent },
   )
   return { games, skipped }
-}
-
-/** Has Stockfish look at every position of a game, through `analyse`. */
-export async function reviewPgn(
-  pgn: string,
-  onProgress: (done: number, total: number) => void,
-  analysePosition: (moves: readonly string[], depth: number) => Promise<Analysis>,
-): Promise<GameReview | null> {
-  const parsed = readPgn(pgn)
-  if (!parsed) return null
-  const moves = parsed.chess.history({ verbose: true })
-  const positions: PositionAnalysis[] = []
-  for (let i = 0; i <= moves.length; i++) {
-    onProgress(i, moves.length + 1)
-    positions.push(
-      await analysePosition(
-        moves.slice(0, i).map((move) => move.lan),
-        REVIEW_DEPTH,
-      ),
-    )
-  }
-  return buildReview(moves, positions)
 }

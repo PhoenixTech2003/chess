@@ -276,6 +276,33 @@
     }
   }
 }
+
+/* Review and puzzles share the space left by their header and controls. */
+.board-stage {
+  flex: 1;
+  min-height: 0;
+  container-type: size;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+
+  > .board-3d {
+    height: 100%;
+    aspect-ratio: auto;
+  }
+  > :not(.board-3d) {
+    width: min(100cqw, 100cqh);
+    aspect-ratio: 1;
+  }
+}
+
+@media (max-width: 1080px) {
+  .review-controls button {
+    padding-inline: 8px;
+    font-size: 14px;
+  }
+}
+
 @container (width < 458px) {
   .camera-bar span {
     display: none;

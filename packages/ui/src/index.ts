@@ -1,3 +1,4 @@
+export { AskAnswer, type AskAnswerProps, LineBoard } from "./AskAnswer"
 export { Board, type BoardProps, pieceName, squareAt } from "./board/Board"
 export { ChessPiece } from "./board/ChessPiece"
 export { CoachPanel, type CoachPanelProps, type CoachTag } from "./CoachPanel"
