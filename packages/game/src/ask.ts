@@ -4,14 +4,10 @@ import type { PuzzleStatus } from "./puzzles"
 import type { MoveRating, Score } from "./review"
 import { parseUciMove } from "./uci"
 
-/**
- * Asking the coach about a position. Stockfish and chess.js work out every fact; the language
- * model only puts them into words. It never sees a FEN: the board is listed piece by piece and
- * each line is spelled out move by move, so it has nothing to decode and nothing to guess.
- * Its answer is then checked against the same facts, sentence by sentence.
- */
+// Iris gets the board in words and chooses among verified variations. The same
+// positions and moves are used to check sentences and render the mini boards.
 
-/** A line the answer can show on a board by writing its label, like [A]. */
+/** A variation Iris can select by label when calling showBoard. */
 export type AskLine = {
   label: string
   /** Stockfish's own choices, the move played, a move the person asked about, or the threat. */
@@ -61,15 +57,54 @@ export type AskInput = AskPosition & {
   history?: readonly AskTurn[]
 }
 
-/** Lines appear first; the text grows with checked sentences; `done` marks the final answer. */
+export type AskDiagram = { line: AskLine; step: number; notes: BoardNote[] }
+export type AskPart = { text: string } | AskDiagram
+
 export type AskUpdate = {
-  lines: AskLine[]
-  text: string
+  parts: readonly AskPart[]
   done: boolean
-  /** Sentences the checker refused. */
   dropped: number
-  /** The model's unchecked words, on the final update only: for evals, never shown. */
-  raw?: string
+}
+
+export function describeBoardNotes(notes: readonly BoardNote[]): string {
+  return notes
+    .map(({ from, to }) => (from === to ? `Circled ${from}.` : `Arrow from ${from} to ${to}.`))
+    .join(" ")
+}
+
+export function askTranscript(parts: readonly AskPart[]): string {
+  return parts
+    .map((part) => {
+      if ("text" in part) return part.text.trim()
+      const { line, step, notes } = part
+      const marks = describeBoardNotes(notes)
+      return `(Board showing ${line.san.join(" ")}, step ${step}.${marks ? ` ${marks}` : ""})`
+    })
+    .join("\n")
+}
+
+export function askDiagram(
+  line: AskLine,
+  step: number,
+  arrows: readonly BoardNote[],
+  highlights: readonly Square[],
+): AskDiagram | null {
+  if (!Number.isInteger(step) || step < 0 || step > line.uci.length || !line.uci.length) return null
+  const chess = new Chess(line.fen)
+  for (const move of line.san.slice(0, step)) chess.move(move)
+  const notes: BoardNote[] = []
+  for (const { from, to } of arrows) {
+    if (notes.length === 3) break
+    const piece = chess.get(from)
+    if (from === to || notes.some((n) => n.from === from && n.to === to)) continue
+    const move = line.uci[step]?.startsWith(from + to) || line.uci[step - 1]?.startsWith(from + to)
+    if (move || (piece && chess.attackers(to, piece.color).includes(from))) {
+      notes.push({ from, to })
+    }
+  }
+  for (const square of [...new Set(highlights)].slice(0, 4))
+    notes.push({ from: square, to: square })
+  return { line, step, notes }
 }
 
 const NAME: Record<PieceSymbol, string> = {
@@ -305,7 +340,7 @@ export function moveIdea(move: Move, you?: Color): string {
     .filter((square) => !wasLoose.has(square) || square === move.to)
     .map((square) => named(after, square))
   const ideas = [
-    ...(hit.length ? [`it attacks ${owner(them)} ${join(hit)}, which can be won`] : []),
+    ...(hit.length ? [`it attacks ${owner(them)} ${join(hit)}`] : []),
     ...(left.length ? [`it leaves ${owner(move.color)} ${join(left)} open to capture`] : []),
   ]
   return ideas.length ? `: ${ideas.join("; ")}` : ""
@@ -317,7 +352,7 @@ export function leftLoose(move: Move): boolean {
 }
 
 /** A move said to a player, with no squares or notation: "their knight takes your pawn, with
- * check: it attacks your rook and queen, which can be won". */
+ * check: it attacks your rook and queen". */
 export function spokenMove(move: Move, you: Color): string {
   const owner = (color: Color) => (color === you ? "your" : "their")
   let text: string
@@ -352,38 +387,37 @@ export function spokenPieces(fen: string, you: Color): string {
 }
 
 const KIND: Record<AskLine["kind"], string> = {
-  best: "a good option",
-  solution: "the solution accepted by the exercise",
-  played: "the move that was played, then the best play after it",
-  asked: "the move asked about, then the best play after it",
-  threat: "the threat",
+  best: "option",
+  solution: "exercise solution",
+  played: "played",
+  asked: "proposed",
+  threat: "opponent's threat if ignored",
 }
 
-/** A line in words, one move per row, and how the material stands at its end. */
+// Spell out the decision and reply. Later steps only need notation for board playback.
 export function describeLine(line: AskLine, rank?: number): string {
   const moves = playLine(line.fen, line.uci)
-  const first = moves[0]
+  const [first, reply] = moves
   const title =
-    line.kind === "threat" && first
-      ? `${SIDE[first.color]}'s threat if ${SIDE[other(first.color)]} does nothing to stop it. ${SIDE[first.color]} starts this line with ${first.san}`
-      : line.kind === "best" && rank !== undefined
-        ? (["the best move", "the second-best move", "the third-best move"][rank] ?? KIND.best)
-        : KIND[line.kind]
-  const start = new Chess(line.fen)
-  const end = new Chess(line.fen)
-  for (const move of moves) end.move(move.san)
-  const before = materialOf(start, "w") - materialOf(start, "b")
-  const after = materialOf(end, "w") - materialOf(end, "b")
-  const gain = after - before
-  const result =
-    gain === 0
-      ? "Material doesn't change."
-      : `${SIDE[gain > 0 ? "w" : "b"]} wins ${worth(Math.abs(gain))} in material.`
+    line.kind === "best" && rank !== undefined
+      ? (["best", "second best", "third best"][rank] ?? KIND.best)
+      : KIND[line.kind]
+  const gain = moves.reduce((sum, move) => {
+    const capture = move.captured ? VALUE[move.captured] : 0
+    const promotion = move.promotion ? VALUE[move.promotion] - VALUE.p : 0
+    return sum + (move.color === "w" ? 1 : -1) * (capture + promotion)
+  }, 0)
   return [
-    `Line [${line.label}], ${title}. Where it leads: ${scoreWords(line.score)}.`,
-    ...moves.map((move) => `  - ${moveWords(move)}.`),
-    `  After these moves: ${result}`,
-  ].join("\n")
+    `Line ${line.label} (${title}): ${scoreWords(line.score)}.`,
+    first && `Move: ${moveWords(first)}.`,
+    first && reply && `Best reply to ${first.san}: ${moveWords(reply)}.`,
+    moves.length > 2 && `Then: ${line.san.slice(2).join(" ")}.`,
+    gain === 0
+      ? "No net material gain."
+      : `${SIDE[gain > 0 ? "w" : "b"]} gains ${worth(Math.abs(gain))} in this line.`,
+  ]
+    .filter(Boolean)
+    .join(" ")
 }
 
 export function recentMoves(position: AskPosition): Move[] {
@@ -456,7 +490,11 @@ const ACTIVITIES = {
 }
 
 export function questionDetail(question: string) {
-  if (/\b(best|should|solve|recommend|what if|why was|what happens)\b/i.test(question))
+  if (
+    /\b(best|should|solve|recommend|what if|why was|what happens|draw (?:an? )?arrow|circle (?:the|[a-h][1-8]))\b/i.test(
+      question,
+    )
+  )
     return "analysis"
   if (
     /\blegal (?:moves|squares)|\b(?:can|does|is|attacks|defends|protects) (?:it|this piece|the selected|this (?:knight|queen|bishop|rook|pawn|king))\b/i.test(
@@ -516,13 +554,12 @@ export function askFacts(input: AskInput & { lines: readonly AskLine[] }): strin
   const focus = lines.filter((line) => line.kind !== "best")
   const played = analysis.played && playLine(analysis.fen, [analysis.played])[0]
   return [
-    "THE BOARD NOW (these are all the pieces there are):",
+    "Current board:",
     describePosition(fen),
     boardContext(input, questionDetail(input.question)),
-    analysis.fen !== fen &&
-      "Compare alternatives from before the move under discussion (not the current board):",
-    played && `Move under discussion: ${moveWords(played)}.`,
-    best[0] && `How the game stands with best play: ${scoreWords(best[0].score)}.`,
+    analysis.fen !== fen && "Lines start before the reviewed move.",
+    played &&
+      `Review ${SIDE[played.color]}’s ${played.san}. Give the verdict and best reply first.`,
     ...focus.map((line) => describeLine(line)),
     ...best.map((line, i) => describeLine(line, i)),
   ]
@@ -530,25 +567,11 @@ export function askFacts(input: AskInput & { lines: readonly AskLine[] }): strin
     .join("\n")
 }
 
-export const BOARD_SYSTEM = `You are Iris, a friendly chess coach. Answer only the specific question in one or two short sentences. Use the current board, not earlier selections. For "what am I trying to do", state the Activity in plain words. Give the selected piece's color, name and square when asked. Do not suggest a strategy, give away the solution or add line labels. Never mention an engine or computer.`
+export const BOARD_SYSTEM = `You're Iris, a friendly chess coach. Answer only the question in 1–2 sentences using the current board and activity. Identify selections by color, piece and square. No strategy, solutions, engines or line labels.`
 
-export const ASK_SYSTEM = `You're Iris, a strong chess player sitting next to your friend, talking through a position with them like a real person would.
-
-How you talk:
-- Warm, natural and direct, like a good friend who knows chess. Answer the question straight away; don't open with "Honestly" or "Look at".
-- The lines in the facts are what you see in the position: present the ideas as your own. Never mention Stockfish, an engine, a computer, analysis or "the facts".
-- Never give a number for who's better (no "+0.5", no "1.2"). Say it in words: "White is slightly better", "Black is winning", "it's about equal".
-- "This piece" means the selected piece. Answer questions about the board or activity directly from THE BOARD NOW. Do not suggest a move or show a line for a factual question.
-- For move advice, say which move matters and why, in two to four sentences: what it attacks, takes or leaves open to capture, and where it leads. Pick the one or two moves that matter; don't retell a whole line.
-- Talk about one or two lines at most, the ones the question is about.
-
-What you can say:
-- Explain only captures and attacks explicitly listed for that move. If a threat line ends in mate, give the exact moves to mate and stop.
-- Only what the facts give you. THE BOARD NOW lists every piece; never mention a piece, square or move that isn't in the facts, and never work out new moves yourself. If the facts don't answer the question, say you don't see it.
-- When you talk about a line, put its label in square brackets on its own line right after, once per line, like this:
-[A]
-- Name moves the way the facts do, like "the knight from f3 takes on e5 (Nxe5)".
-- Keep it short: under 120 words, short paragraphs, no headings.`
+export const ASK_SYSTEM = `You're Iris, a friendly chess coach. Answer directly in under 120 words. Use only the supplied board and lines. "This piece" means the selection. If unsure, say so. Never mention engines, numeric scores, line labels or tool syntax.
+Name the move and explain why. For a proposed or played move give its best reply, not an alternative first move. Only describe listed attacks and captures. An attack alone doesn't win material. Give exact moves for a mating threat.
+Use showBoard for concrete moves, tactics or requested diagrams. Put each explanation in the tool. Use words alone for general questions.`
 
 /** The prompt for one question: the facts, the last turns of the chat, then the question. */
 export function askPrompt(facts: string, question: string, history: readonly AskTurn[] = []) {
@@ -566,13 +589,12 @@ const SQUARE = /\b[a-h][1-8]\b/g
 const SAN_TOKEN =
   /\b(?:[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x[a-h][1-8]|O-O(?:-O)?)(?:=[QRBN])?[+#]?/g
 const PIECE_AT = /\b(king|queen|rook|bishop|knight|pawn)s?\s+(?:on|from|at|in)\s+([a-h][1-8])\b/gi
-const LABEL = /\[([A-Z])\]/g
 const MATE_IN = /\b(?:check)?mate in (\d+)/gi
 // Iris speaks for herself: no engine, and no scores in numbers.
 const ENGINE = /\b(stockfish|engines?|computers?|the bot)\b/i
 const NUMBER_SCORE = /(^|[\s(])[+−-]\d+(\.\d+)?\b|\b\d+\.\d+\b/
 
-/** What the facts make true: pieces on squares at any point, moves, squares, labels, mates. */
+/** What the facts make true: pieces on squares at any point, moves, squares, mates. */
 function truths(position: AskPosition, lines: readonly AskLine[]) {
   const { fen } = position
   const pieces = new Set<string>()
@@ -592,6 +614,7 @@ function truths(position: AskPosition, lines: readonly AskLine[]) {
   const selected = selectedPiece(position)
   for (const move of [...recentMoves(position), ...(selected?.moves ?? [])]) {
     pieces.add(`${move.piece}@${move.from}`)
+    if (move.captured) pieces.add(`${move.captured}@${move.to}`)
     squares.add(move.from).add(move.to)
     sans.add(move.san.replace(/[+#]$/, ""))
   }
@@ -619,17 +642,16 @@ function truths(position: AskPosition, lines: readonly AskLine[]) {
     }
     if ("mate" in line.score) mates.add(Math.abs(line.score.mate))
   }
-  return { pieces, squares, sans, mates, labels: new Set(lines.map((line) => line.label)) }
+  return { pieces, squares, sans, mates }
 }
 
 /** What's wrong with one sentence of an answer, judged by the facts; empty when it holds up. */
 function checkSentence(sentence: string, facts: ReturnType<typeof truths>): string[] {
   const problems: string[] = []
+  if (/showBoard|<\||\[[A-Z]\]/.test(sentence))
+    problems.push("includes tool syntax or a line label")
   if (ENGINE.test(sentence)) problems.push("talks about the engine")
   if (NUMBER_SCORE.test(sentence)) problems.push("gives a score as a number")
-  for (const [, label] of sentence.matchAll(LABEL)) {
-    if (label && !facts.labels.has(label)) problems.push(`no line [${label}]`)
-  }
   for (const [square] of sentence.matchAll(SQUARE)) {
     if (!facts.squares.has(square)) problems.push(`square ${square} isn't in the facts`)
   }
@@ -655,7 +677,7 @@ export function answerChecker(position: AskPosition, lines: readonly AskLine[]) 
 }
 
 /**
- * Splits streamed text into finished sentences (and label lines) and what's still coming.
+ * Splits streamed text into finished sentences and what's still coming.
  * A sentence ends at ".", "!" or "?" followed by a space, or at a line break.
  */
 export function splitSentences(text: string, done: boolean): { whole: string[]; rest: string } {

@@ -241,7 +241,7 @@ export function SettingsScreen() {
           </label>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <SettingSelect
-              label="Her brain"
+              label="Model without a key"
               value={settings.coachModel}
               items={[
                 { value: "gemma4-e2b", label: "Gemma 4 E2B, quicker" },
@@ -387,8 +387,8 @@ function DeepseekKeyField() {
         </form>
       )}
       <FieldDescription className="text-sm text-ink-faint">
-        With a key, Iris talks through DeepSeek: she sees the actual moves and says more. If it
-        doesn’t answer, she falls back to Gemma.{" "}
+        With a key, Iris uses DeepSeek for chat and move reactions. If DeepSeek can’t answer, she
+        uses Gemma 4 E4B on this computer.{" "}
         {status && !status.encrypted
           ? "No system keychain was found, so the key is saved unencrypted on this computer."
           : "The key is encrypted with your system keychain and only sent to DeepSeek."}

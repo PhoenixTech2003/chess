@@ -12,7 +12,7 @@ export function BoardDialog({
   children,
 }: {
   title: string
-  description: string
+  description: ReactNode
   navigation: BoardNavigation
   children: ReactNode
 }) {

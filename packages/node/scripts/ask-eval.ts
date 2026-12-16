@@ -10,6 +10,7 @@ import {
   type AskInput,
   answerChecker,
   askBoard,
+  askTranscript,
   IRIS_DEEPSEEK,
   playLine,
   splitSentences,
@@ -24,6 +25,7 @@ const CASES: (Omit<AskInput, "mode"> & {
   name: string
   expect: RegExp[]
   reject?: RegExp
+  board?: string
 })[] = [
   {
     name: "live selection",
@@ -148,9 +150,10 @@ const CASES: (Omit<AskInput, "mode"> & {
   },
   {
     name: "plan",
-    expect: [/\[A\]/],
+    expect: [],
+    board: "A",
     fen: "r2q1rk1/pp2bppp/2n1bn2/2pp4/3P4/2PBPN2/PP1N1PPP/R1BQK2R w KQ - 0 9",
-    question: "What should White do here?",
+    question: "Show me the best move for White on a mini board.",
   },
 ]
 
@@ -184,13 +187,16 @@ for (const test of CASES) {
       return engine.analyseLines({ start: fen, moves: [], movetimeMs }, count)
     },
   })
+  const text = askTranscript(result.parts)
   const check = answerChecker(input, result.lines)
   const all = splitSentences(result.raw ?? "", true).whole.filter((s) => s.trim())
   if (
     !result.raw?.trim() ||
-    !result.text.replace(/\[[A-Z]\]/g, "").trim() ||
-    test.reject?.test(result.text) ||
-    test.expect.some((pattern) => !pattern.test(result.text))
+    !text.trim() ||
+    (test.board &&
+      !result.parts.some((part) => "line" in part && part.line.label === test.board)) ||
+    test.reject?.test(text) ||
+    test.expect.some((pattern) => !pattern.test(text))
   ) {
     console.error("FAILED:", test.name)
     failed++
@@ -212,7 +218,7 @@ for (const test of CASES) {
       `${problems.length ? "  ✗" : "  ✓"} ${sentence.trim()}${problems.length ? `   <- ${problems.join("; ")}` : ""}`,
     )
   }
-  console.log(`--- shown (${result.dropped} dropped)\n${result.text}`)
+  console.log(`--- shown (${result.dropped} dropped)\n${text}`)
 }
 console.log(`\n${which}: ${refused} of ${sentences} sentences refused`)
 engine.quit()

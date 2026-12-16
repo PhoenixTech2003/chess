@@ -35,7 +35,7 @@ const NO_THINKING = { deepseek: { thinking: IRIS_DEEPSEEK.thinking } }
 export type CoachSettings = {
   /** The Stockfish binary: a path, or a command found on PATH. */
   enginePath: string
-  /** The Gemma model litert-lm serves. */
+  /** The local model to use when no DeepSeek key is configured. */
   coachModel: string
   /** With a key, Iris speaks through DeepSeek first and falls back to Gemma. */
   deepseekApiKey: string
@@ -104,6 +104,11 @@ export function createCoach(options: { dataDir: string; settings: () => Promise<
 
   const coachStatus = () => litert.ensure()
 
+  async function localModel(settings: CoachSettings) {
+    if (!(await coachStatus())) return null
+    return gemma(settings.deepseekApiKey ? "gemma4-e4b" : settings.coachModel)
+  }
+
   // Starts used lately, so she doesn't open the same way twice in a short while.
   const recent: string[] = []
   function pickStart(options: string[]): string {
@@ -149,11 +154,12 @@ export function createCoach(options: { dataDir: string; settings: () => Promise<
       )
       if (line) return remember(line)
     }
-    if (!(await coachStatus())) return remember(fallbackIrisLine(event))
+    const model = await localModel(settings)
+    if (!model) return remember(fallbackIrisLine(event))
     const line = await stream(
       {
         ...irisGemmaRequest(event, pickStart(irisStarts(event)), said),
-        model: gemma(settings.coachModel),
+        model,
         arrow: event.arrow,
       },
       show,
@@ -226,26 +232,25 @@ export function createCoach(options: { dataDir: string; settings: () => Promise<
 
   /**
    * Answers a question about a position from Stockfish's lines: DeepSeek when there's a key,
-   * else Gemma, else a written answer. `onUpdate` gets the lines, then the checked text so far.
+   * else Gemma, else a written answer. `onUpdate` gets checked sentences and boards in order.
    */
   async function ask(input: unknown, onUpdate: (update: AskUpdate) => void): Promise<AskUpdate> {
     const parsed = parseAskInput(input)
     if (!parsed) throw new Error("That question can't be asked.")
     const settings = await loadSettings()
-    const model = settings.deepseekApiKey
-      ? deepseek(settings.deepseekApiKey)
-      : (await coachStatus())
-        ? gemma(settings.coachModel)
-        : null
-    const { raw: _raw, ...answer } = await answerQuestion(
-      {
-        ...parsed,
-        model,
-        search: searchLines,
-        providerOptions: settings.deepseekApiKey ? NO_THINKING : undefined,
-      },
-      onUpdate,
-    )
+    const provider = settings.deepseekApiKey
+      ? {
+          model: deepseek(settings.deepseekApiKey),
+          providerOptions: NO_THINKING,
+          timeoutMs: 12_000,
+          fallbackModel: () => localModel(settings),
+        }
+      : { model: await localModel(settings) }
+    const {
+      raw: _raw,
+      lines: _lines,
+      ...answer
+    } = await answerQuestion({ ...parsed, ...provider, search: searchLines }, onUpdate)
     return answer
   }
 

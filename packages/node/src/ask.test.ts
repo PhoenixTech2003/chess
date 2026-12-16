@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { type AskInput, askBoard, askFacts, playLine } from "@chess/game"
+import { type AskInput, askBoard, askFacts, askTranscript, playLine } from "@chess/game"
+import { MockLanguageModelV4, simulateReadableStream } from "ai/test"
 import { answerQuestion, linesFor, parseAskInput } from "./ask"
 
 const fen = "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4"
@@ -43,7 +44,7 @@ describe("Ask Iris analysis", () => {
     for (const question of [retry.question, "Can I have a hint?"]) {
       const answer = await answerQuestion({ ...retry, question, model: null, search: noSearch })
       expect(answer.lines).toEqual([])
-      expect(answer.text).not.toContain("Qxf7")
+      expect(askTranscript(answer.parts)).not.toContain("Qxf7")
     }
     const facts = askFacts({ ...retry, lines: [] })
     expect(facts).toContain("Bxf7+")
@@ -79,5 +80,230 @@ describe("Ask Iris analysis", () => {
       async () => [],
     )
     expect(lines[0]).toMatchObject({ kind: "asked", uci: ["c4f7"] })
+  })
+})
+
+const analysis: AskInput = {
+  mode: "review",
+  fen,
+  question: "Show me the checkmate. Circle the winning square.",
+}
+const search = async () => [
+  { pv: ["h5f7"], score: { mate: 1 } },
+  { pv: ["c4f7", "e8e7"], score: { cp: 20 } },
+  { pv: ["g1f3"], score: { cp: 10 } },
+]
+const mate = {
+  line: "A",
+  step: 1,
+  explanation: "The queen on f7 delivers checkmate.",
+  arrows: [{ from: "c4", to: "f7" }],
+  highlights: ["f7"],
+}
+
+function reply(...parts: (string | object)[]) {
+  const chunks = parts.map((part, index) => {
+    const id = String(index)
+    if (typeof part === "string")
+      return [
+        { type: "text-start", id },
+        { type: "text-delta", id, delta: part },
+        { type: "text-end", id },
+      ] as const
+    return [
+      {
+        type: "tool-call",
+        toolCallId: id,
+        toolName: "showBoard",
+        input: JSON.stringify(part),
+      },
+    ] as const
+  })
+  return new MockLanguageModelV4({
+    doStream: {
+      stream: simulateReadableStream({
+        chunks: [
+          ...chunks.flat(),
+          {
+            type: "finish" as const,
+            finishReason: { unified: "stop" as const, raw: "stop" },
+            usage: {
+              inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+              outputTokens: { total: 1, text: 1, reasoning: 0 },
+            },
+          },
+        ],
+      }),
+    },
+  })
+}
+
+describe("showBoard", () => {
+  test("streams two verified diagrams with checked explanations, in order", async () => {
+    const model = reply(
+      "You have two options.",
+      {
+        ...mate,
+        comparison: {
+          ...mate,
+          line: "B",
+          step: 0,
+          explanation: "The rook on h5 wins. The bishop takes on f7.",
+          arrows: [],
+        },
+      },
+      mate,
+      { ...mate, line: "C" },
+    )
+    const updates: string[] = []
+    const result = await answerQuestion(
+      { ...analysis, question: "Compare my options on two mini boards.", search, model },
+      (update) => updates.push(askTranscript(update.parts)),
+    )
+    expect(model.doStreamCalls[0]?.tools?.[0]).toMatchObject({
+      name: "showBoard",
+      inputSchema: { required: expect.arrayContaining(["comparison"]) },
+    })
+    expect(result.parts).toMatchObject([
+      { text: expect.stringContaining(mate.explanation) },
+      {
+        line: result.lines[0],
+        step: 1,
+        notes: [
+          { from: "c4", to: "f7" },
+          { from: "f7", to: "f7" },
+        ],
+      },
+      { text: expect.stringContaining("The bishop takes on f7.") },
+      { line: result.lines[1], step: 0 },
+    ])
+    expect(result.dropped).toBe(1)
+    expect(updates.at(-1)).toContain("Qxf7#")
+    expect(updates.join("")).not.toContain("rook on h5")
+    expect(updates.at(-1)).toContain("Bxf7+ Ke7")
+  })
+
+  test("a single board keeps the chosen variation even if its explanation is rejected", async () => {
+    const model = reply({ ...mate, line: "B", explanation: "The rook on h5 wins." })
+    const result = await answerQuestion({ ...analysis, search, model })
+    expect(result.dropped).toBe(1)
+    const transcript = askTranscript(result.parts)
+    expect(result.parts[1]).toMatchObject({ line: result.lines[1], step: 1 })
+    expect(transcript).toContain("Bxf7+")
+    expect(transcript).toContain("step 1")
+    expect(transcript).toContain("Circled f7.")
+    expect(transcript).not.toContain("rook on h5")
+  })
+
+  test("rejects invented lines, invalid steps and malformed annotations", async () => {
+    const model = reply(
+      "Look at f7.",
+      { ...mate, line: "Z" },
+      { ...mate, step: 2 },
+      { ...mate, step: -1 },
+      { ...mate, highlights: ["z9"] },
+      { ...mate, arrows: [{ from: "a1", to: "h0" }] },
+    )
+    const result = await answerQuestion({ ...analysis, search, model })
+    expect(result.parts).toEqual([{ text: "Look at f7." }])
+  })
+
+  test("never offers boards for factual questions or puzzle hints", async () => {
+    const model = reply("White's queen is selected.")
+    await answerQuestion({ ...retry, model, search: noSearch })
+    expect(model.doStreamCalls[0]?.tools).toBeUndefined()
+    const hint = await answerQuestion({
+      ...retry,
+      model,
+      search: noSearch,
+      question: "Show me a hint without giving away the solution.",
+    })
+    expect(model.doStreamCalls.length).toBe(1)
+    expect(hint.parts).toHaveLength(1)
+    expect(askTranscript(hint.parts)).not.toContain("Qxf7")
+  })
+
+  test("allows text alone and keeps tool syntax out of chat", async () => {
+    const result = await answerQuestion({
+      ...analysis,
+      question: "Who is winning?",
+      search,
+      model: reply("White is winning. showBoard{line:A}. [A]"),
+    })
+    expect(askTranscript(result.parts).trim()).toBe("White is winning.")
+    const written = await answerQuestion({ ...analysis, search, model: null })
+    expect(written.parts[1]).toMatchObject({ line: written.lines[0], step: 0, notes: [] })
+  })
+})
+
+describe("Ask Iris fallback", () => {
+  test("a call with too many marks still shows its board", async () => {
+    const arrows = [...Array(5)].map(() => ({ from: "h5", to: "f7" }))
+    const highlights = ["a1", "b1", "c1", "d1", "e1", "f1"]
+    const answer = await answerQuestion({
+      ...analysis,
+      model: reply({ ...mate, arrows, highlights }),
+      search,
+    })
+    expect(answer.parts[1]).toMatchObject({ line: answer.lines[0], step: 1 })
+  })
+
+  test("the written answer follows the move the person asked about", async () => {
+    const answer = await answerQuestion({
+      ...analysis,
+      question: "What happens if I play Nc3?",
+      model: null,
+      search: async (at: string) =>
+        at === fen ? search() : [{ pv: ["f6e4"], score: { cp: -50 } }],
+    })
+    const asked = answer.lines.find((line) => line.kind === "asked")
+    expect(answer.parts[1]).toMatchObject({ line: asked })
+    expect(askTranscript(answer.parts)).toContain("the best reply is")
+  })
+
+  test("reuses the search and board tool after the first model gives only rejected text", async () => {
+    const remote = reply("The rook on h5 wins.")
+    const local = reply(mate)
+    let searches = 0
+    const answer = await answerQuestion({
+      ...analysis,
+      model: remote,
+      providerOptions: { deepseek: { thinking: { type: "disabled" } } },
+      fallbackModel: async () => local,
+      search: () => {
+        searches++
+        return search()
+      },
+    })
+    expect(searches).toBe(1)
+    expect(local.doStreamCalls[0]?.prompt).toEqual(remote.doStreamCalls[0]?.prompt)
+    expect(local.doStreamCalls[0]?.tools).toEqual(remote.doStreamCalls[0]?.tools)
+    expect(local.doStreamCalls[0]?.providerOptions?.deepseek).toBeUndefined()
+    expect(answer.parts[1]).toMatchObject({ line: answer.lines[0], step: 1 })
+    expect(answer.raw).toBe(mate.explanation)
+    expect(answer.dropped).toBe(0)
+  })
+
+  test("a successful answer never starts the local model", async () => {
+    const answer = await answerQuestion({
+      ...analysis,
+      model: reply(mate),
+      fallbackModel: async () => {
+        throw new Error("Unexpected retry")
+      },
+      search,
+    })
+    expect(answer.parts[1]).toMatchObject({ line: answer.lines[0] })
+  })
+
+  test("keeps the written answer if neither model answers", async () => {
+    const answer = await answerQuestion({
+      ...analysis,
+      model: reply(),
+      fallbackModel: async () => null,
+      search,
+    })
+    expect(askTranscript(answer.parts)).toContain("The key move")
+    expect(answer.parts[1]).toMatchObject({ line: answer.lines[0] })
   })
 })

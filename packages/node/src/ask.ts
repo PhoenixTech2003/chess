@@ -3,9 +3,11 @@ import {
   ASK_SYSTEM,
   type AskInput,
   type AskLine,
+  type AskPart,
   type AskUpdate,
   answerChecker,
   askAnalysis,
+  askDiagram,
   askFacts,
   askLine,
   askPrompt,
@@ -23,7 +25,7 @@ import {
   splitSentences,
   threatFen,
 } from "@chess/game"
-import { type LanguageModel, streamText } from "ai"
+import { type LanguageModel, streamText, tool } from "ai"
 import { z } from "zod"
 
 type ProviderOptions = Parameters<typeof streamText>[0]["providerOptions"]
@@ -175,100 +177,158 @@ function keyMove(line: AskLine | undefined): string | null {
   const first = line && playLine(line.fen, line.uci.slice(0, 1))[0]
   if (!line || !first) return null
   const words = moveWords(first).replace(/^(White|Black)'s /, "the ")
-  return `The key move: ${words}. After that, ${scoreWords(line.score)}.`
+  const reply = line.kind !== "best" && playLine(line.fen, line.uci.slice(0, 2))[1]
+  if (reply && (line.kind === "asked" || line.kind === "played"))
+    return `After ${words}, the best reply is ${moveWords(reply)}. Then ${scoreWords(line.score)}.`
+  return first.san.endsWith("#")
+    ? `The key move: ${words}.`
+    : `The key move: ${words}. After that, ${scoreWords(line.score)}.`
 }
 
-/** A written answer from the facts alone, for when there's no model or nothing it said held up. */
-export function writtenAnswer(lines: readonly AskLine[]): string {
-  const best = lines[0]
-  const text = keyMove(best)
-  return best && text ? `${text}\n[${best.label}]` : "There's no legal move here."
+function boardTools(lines: AskLine[], question: string) {
+  const labels = lines.filter((line) => line.uci.length).map((line) => line.label)
+  if (!labels.length) return undefined
+  const compare =
+    labels.length > 1 && /\b(compare|(?:two|2) (?:mini ?)?boards|side by side)\b/i.test(question)
+  const board = z.object({
+    line: z.enum(labels),
+    step: z.int().min(0).describe("Moves played (0 shows first move)."),
+    explanation: z.string().max(800).describe("Name the move and explain why."),
+    // Small models overdo the marks; askDiagram keeps the first few that hold up.
+    arrows: z.array(note).describe("Up to 3 arrows."),
+    highlights: z.array(square).describe("Up to 4 squares."),
+  })
+  return {
+    showBoard: tool({
+      description:
+        "Show a mini board. Circle squares with highlights. Use [] for unused marks. Add comparison only for a second line.",
+      inputSchema: board.extend({ comparison: compare ? board : board.optional() }),
+    }),
+  }
 }
 
-/**
- * Answers a question about a position: Stockfish's lines first, then the model's answer, shown
- * one checked sentence at a time. A sentence that names a piece, square, move or mate the facts
- * don't have is dropped; if nothing holds up, the written answer stands in.
- */
+// The evaluation script also checks the original words against all candidate lines.
+type Answer = AskUpdate & { lines: AskLine[]; raw?: string }
+
 export async function answerQuestion(
   input: AskInput & {
     model: LanguageModel | null
+    fallbackModel?: () => Promise<LanguageModel | null>
     search: SearchLines
     providerOptions?: ProviderOptions
     timeoutMs?: number
   },
   onUpdate: (update: AskUpdate) => void = () => {},
-): Promise<AskUpdate> {
+): Promise<Answer> {
   const expected = input.exercise?.expected
   if (
     expected &&
     /\bhint\b|without (?:telling|giving|showing)|no spoilers?/i.test(input.question)
   ) {
     const clue = explainBest(input.fen, { pv: [expected], score: { cp: 0 } })
-    if (clue) return { lines: [], text: clue.idea, done: true, dropped: 0 }
+    if (clue) return { lines: [], parts: [{ text: clue.idea }], done: true, dropped: 0 }
   }
   const detail = questionDetail(input.question)
   const factual = detail !== "analysis"
   const lines = factual ? [] : await linesFor(input, input.search)
-  onUpdate({ lines, text: "", done: false, dropped: 0 })
-  const written = {
-    lines,
-    text: factual
-      ? `${boardContext(input, detail)}\n${describePosition(input.fen).split("\n")[0]}`
-      : writtenAnswer(lines),
-    done: true,
-    dropped: 0,
-  }
-  if (!input.model) return written
-
   const check = answerChecker(input, lines)
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), input.timeoutMs ?? 90_000)
-  let raw = ""
-  let text = ""
-  let dropped = 0
-  let used = 0
-  const take = (done: boolean) => {
-    const { whole } = splitSentences(raw.slice(used), done)
-    for (const sentence of whole) {
-      used += sentence.length
-      if (check(sentence).length) dropped++
-      else text += sentence
+  const prompt = askPrompt(askFacts({ ...input, lines }), input.question, input.history)
+  const tools = boardTools(lines, input.question)
+
+  // Reuse the position and searches, but never mix two models' streamed answers.
+  let answer = input.model && (await generate(input.model, input.providerOptions, input.timeoutMs))
+  if (!answer?.complete && input.fallbackModel) {
+    const model = await input.fallbackModel()
+    if (model) {
+      const local = await generate(model)
+      if (local.parts.length || !answer?.parts.length) answer = local
     }
   }
-  try {
-    const result = streamText({
-      model: input.model,
-      system: factual ? BOARD_SYSTEM : ASK_SYSTEM,
-      prompt: askPrompt(askFacts({ ...input, lines }), input.question, input.history),
-      maxOutputTokens: factual ? 150 : 400,
-      temperature: 0.2,
-      providerOptions: input.providerOptions,
-      maxRetries: 0,
-      abortSignal: controller.signal,
-    })
-    for await (const delta of result.textStream) {
+  const { parts = [], dropped = 0, raw = "" } = answer ?? {}
+  if (parts.length) return { parts, lines, done: true, dropped, raw }
+
+  const best = lines.find((line) => line.kind !== "best") ?? lines[0]
+  const text = factual
+    ? `${boardContext(input, detail)}\n${describePosition(input.fen).split("\n")[0]}`
+    : (keyMove(best) ?? "There's no legal move here.")
+  const written: AskPart[] = [{ text }]
+  if (best?.uci.length) written.push({ line: best, step: 0, notes: [] })
+  return { parts: written, lines, done: true, dropped, raw }
+
+  async function generate(
+    model: LanguageModel,
+    providerOptions?: ProviderOptions,
+    timeoutMs = 90_000,
+  ) {
+    let complete = false
+    let parts: AskPart[] = []
+    let dropped = 0
+    let raw = ""
+    const update = () => onUpdate({ parts, done: false, dropped })
+    update()
+    const shown = new Set<string>()
+    let pending = ""
+    function take(delta: string, done: boolean) {
       raw += delta
-      const before = text
-      take(false)
-      if (text !== before) onUpdate({ lines, text: text.trim(), done: false, dropped })
+      const { whole, rest } = splitSentences(pending + delta, done)
+      pending = rest
+      for (const sentence of whole) {
+        if (check(sentence).length) {
+          dropped++
+          continue
+        }
+        const last = parts.at(-1)
+        if (last && "text" in last) parts = [...parts.slice(0, -1), { text: last.text + sentence }]
+        else if (sentence.trim()) parts = [...parts, { text: sentence }]
+      }
     }
-    take(true)
-  } catch {
-    // Cut off: keep the sentences that finished.
-    take(false)
-  } finally {
-    clearTimeout(timer)
-    controller.abort()
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), timeoutMs)
+    try {
+      const result = streamText({
+        model,
+        system: factual ? BOARD_SYSTEM : ASK_SYSTEM,
+        prompt,
+        tools,
+        maxOutputTokens: factual ? 150 : 600,
+        temperature: 0.2,
+        providerOptions,
+        maxRetries: 0,
+        abortSignal: controller.signal,
+      })
+      for await (const event of result.fullStream) {
+        const before = parts
+        if (event.type === "text-delta") take(event.text, false)
+        if (event.type === "tool-call" && !event.dynamic && event.toolName === "showBoard") {
+          for (const board of [event.input, event.input.comparison]) {
+            if (!board || shown.has(board.line) || shown.size >= 2) continue
+            const { line, step, arrows, highlights, explanation } = board
+            const found = lines.find((candidate) => candidate.label === line)
+            if (!found) continue
+            const diagram = askDiagram(found, step, arrows, highlights)
+            if (!diagram) continue
+            shown.add(line)
+            take("", true)
+            const previous = parts.at(-1)
+            const intro = previous && "text" in previous ? previous.text.trim() : ""
+            if (!intro.endsWith(explanation.trim())) take((raw ? "\n" : "") + explanation, true)
+            const last = parts.at(-1)
+            if (!last || !("text" in last)) parts = [...parts, { text: keyMove(found) ?? "" }]
+            parts = [...parts, diagram]
+          }
+        }
+        if (event.type === "finish") {
+          if (event.finishReason === "stop") take("", true)
+          complete = event.finishReason === "stop" || event.finishReason === "tool-calls"
+        }
+        if (parts !== before) update()
+      }
+    } catch {
+      // On interruption keep only completed sentences and validated boards.
+    } finally {
+      clearTimeout(timer)
+      controller.abort()
+    }
+    return { parts, dropped, raw, complete: complete && parts.length > 0 }
   }
-  let answer = text.trim()
-  if (!answer.replace(/\[[A-Z]\]/g, "").trim()) return { ...written, dropped, raw }
-  // Every answer names a move and shows a board: the line it's about, or the best one.
-  const main = lines.find((line) => line.kind !== "best") ?? lines[0]
-  const namesMove = main?.san.some((san) => answer.includes(san.replace(/[+#]$/, "")))
-  if (main && !namesMove && !/\b[a-h][1-8]\b/.test(answer)) {
-    answer += `\n\n${keyMove(main) ?? ""}`
-  }
-  if (main && !/\[[A-Z]\]/.test(answer)) answer += `\n\n[${main.label}]`
-  return { lines, text: answer, done: true, dropped, raw }
 }

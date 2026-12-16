@@ -1,6 +1,9 @@
 import {
+  type AskDiagram,
   type AskLine,
+  type AskPart,
   applyTrackedMove,
+  describeBoardNotes,
   moveWords,
   playLine,
   scoreWords,
@@ -13,8 +16,7 @@ import { BoardDialog, BoardSteps } from "./BoardDialog"
 import { Board } from "./board/Board"
 
 export type AskAnswerProps = {
-  text: string
-  lines: readonly AskLine[]
+  parts: readonly AskPart[]
   /** The answer is still arriving. */
   streaming: boolean
   orientation: Color
@@ -23,34 +25,12 @@ export type AskAnswerProps = {
 // Answers are short Markdown: paragraphs, emphasis and lists, nothing else.
 const ALLOWED = ["p", "em", "strong", "ul", "ol", "li"] as const
 
-/**
- * The coach's answer: its words, with a board wherever it names a line like [A]. The boards are
- * built from Stockfish's moves, never from the words, so they only ever show real lines.
- */
-export function AskAnswer({ text, lines, streaming, orientation }: AskAnswerProps) {
-  const parts = useMemo(() => {
-    const byLabel = new Map(lines.map((line) => [line.label, line]))
-    const shown = new Set<string>()
-    const out: ({ text: string } | { line: AskLine })[] = []
-    text.split(/\[([A-Z])\]/).forEach((piece, i) => {
-      if (i % 2 === 0) {
-        if (piece.trim()) out.push({ text: piece })
-        return
-      }
-      const line = byLabel.get(piece)
-      if (line && !shown.has(piece)) {
-        shown.add(piece)
-        out.push({ line })
-      }
-    })
-    return out
-  }, [text, lines])
-
+export function AskAnswer({ parts, streaming, orientation }: AskAnswerProps) {
   return (
     <div className="flex flex-col gap-2 text-[15px] leading-[1.45] text-ink [&_li]:ml-4 [&_ol]:m-0 [&_ol]:list-decimal [&_p]:m-0 [&_strong]:font-bold [&_ul]:m-0 [&_ul]:list-disc">
       {parts.map((part, i) =>
         "line" in part ? (
-          <LineBoard key={`line-${part.line.label}`} line={part.line} orientation={orientation} />
+          <LineBoard key={`line-${part.line.label}`} {...part} orientation={orientation} />
         ) : (
           <Streamdown
             // biome-ignore lint/suspicious/noArrayIndexKey: the parts only ever grow at the end
@@ -79,7 +59,12 @@ const KIND_TITLE: Record<AskLine["kind"], string> = {
 }
 
 /** A line on a small board, stepped through a move at a time. */
-export function LineBoard({ line, orientation }: { line: AskLine; orientation: Color }) {
+export function LineBoard({
+  line,
+  step: initialStep,
+  notes,
+  orientation,
+}: AskDiagram & { orientation: Color }) {
   const moves = useMemo(() => playLine(line.fen, line.uci), [line])
   const positions = useMemo(() => {
     let pieces = trackPieces(new Chess(line.fen))
@@ -90,7 +75,8 @@ export function LineBoard({ line, orientation }: { line: AskLine; orientation: C
     }
     return list
   }, [line.fen, moves])
-  const [step, setStep] = useState(0)
+  const [step, setStep] = useState(initialStep)
+  const marks = step === initialStep ? notes : []
   const last = moves[step - 1]
   const next = moves[step]
   const check = useMemo(() => {
@@ -100,11 +86,17 @@ export function LineBoard({ line, orientation }: { line: AskLine; orientation: C
   }, [last, positions, step])
 
   const title = `${KIND_TITLE[line.kind]} [${line.label}]`
-  const description = last
+  const moveDescription = last
     ? moveWords(last)
     : next
       ? `Next: ${moveWords(next)}`
       : "No moves in this line."
+  const description = (
+    <>
+      {moveDescription}
+      {marks.length > 0 && <span className="sr-only">. {describeBoardNotes(marks)}</span>}
+    </>
+  )
   const navigation = { at: step, total: moves.length, go: setStep }
   const board = (
     <Board
@@ -113,7 +105,12 @@ export function LineBoard({ line, orientation }: { line: AskLine; orientation: C
       label={`Line ${line.label}, after ${step} of ${moves.length} moves`}
       showCoordinates
       lastMove={last ? [last.from, last.to] : null}
-      arrow={next ? { from: next.from, to: next.to } : null}
+      notes={marks}
+      arrow={
+        next && !marks.some((mark) => mark.from !== mark.to)
+          ? { from: next.from, to: next.to }
+          : null
+      }
       check={check}
     />
   )

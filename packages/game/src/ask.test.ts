@@ -4,6 +4,7 @@ import {
   answerChecker,
   askAnalysis,
   askBoard,
+  askDiagram,
   askFacts,
   askLine,
   asksAboutMove,
@@ -12,6 +13,7 @@ import {
   moveInQuestion,
   moveWords,
   playLine,
+  questionDetail,
   scoreWords,
   selectedPiece,
   splitSentences,
@@ -50,7 +52,7 @@ describe("moveWords", () => {
     const fen = "r1bqkbnr/pppp1ppp/8/4p3/2BnP3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4"
     const after = move(fen, "Nxe5").after
     expect(moveWords(move(after, "Qg5"))).toBe(
-      "Black's queen from d8 to g5 (Qg5): it attacks White's knight on e5 and pawn on g2, which can be won",
+      "Black's queen from d8 to g5 (Qg5): it attacks White's knight on e5 and pawn on g2",
     )
   })
 
@@ -114,14 +116,18 @@ describe("answerChecker", () => {
 
   test("passes what the facts say", () => {
     expect(check("The queen from h5 takes the pawn on f7, checkmate in 1 (Qxf7#).")).toEqual([])
-    expect(check("[A]")).toEqual([])
   })
 
-  test("refuses invented pieces, squares, moves, lines and mates", () => {
+  test("knows the pieces the recent moves captured", () => {
+    const start = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3"
+    const position = { mode: "review" as const, ...askBoard(start, playLine(start, ["f3e5"])) }
+    expect(answerChecker(position, [])("The knight takes the pawn on e5 (Nxe5).")).toEqual([])
+  })
+
+  test("refuses invented pieces, squares, moves and mates", () => {
     expect(check("The rook on h5 is strong.")).toEqual(["no rook on h5"])
     expect(check("Then go to a6.")).toEqual(["square a6 isn't in the facts"])
     expect(check("Bxf7+ wins too.")).toEqual(["move Bxf7+ isn't in any line"])
-    expect(check("See [C].")).toEqual(["no line [C]"])
     expect(check("It's mate in 3.")).toEqual(["no mate in 3"])
     expect(check("Stockfish likes it.")).toEqual(["talks about the engine"])
     expect(check("White is better (+0.6).")).toEqual(["gives a score as a number"])
@@ -130,17 +136,15 @@ describe("answerChecker", () => {
 
   test("the facts carry the lines and no FEN", () => {
     const facts = askFacts({ mode: "review", fen: SCHOLAR, question: "What is best?", lines })
-    expect(facts).toContain(
-      "Line [A], the best move. Where it leads: White can force checkmate in 1 move.",
-    )
+    expect(facts).toContain("Line A (best): White can force checkmate in 1 move.")
     expect(facts).not.toContain(SCHOLAR.split(" ")[0])
   })
 })
 
 describe("splitSentences", () => {
   test("keeps an unfinished sentence back until the end", () => {
-    expect(splitSentences("One. Two\n[A]\nThr", false)).toEqual({
-      whole: ["One. ", "Two\n", "[A]\n"],
+    expect(splitSentences("One. Two\nThr", false)).toEqual({
+      whole: ["One. ", "Two\n"],
       rest: "Thr",
     })
     expect(splitSentences("One. Thr", true).whole).toEqual(["One. ", "Thr"])
@@ -203,5 +207,37 @@ describe("live board context", () => {
     expect(selected?.name).toBe("Black's knight on c6")
     expect(selected?.moves).toEqual([])
     expect(selected?.description).toContain("isn't this piece's turn")
+  })
+})
+
+describe("Iris diagrams", () => {
+  test("recognizes requests to draw instead of describing the player's marks", () => {
+    expect(questionDetail("Which square did I circle and where does my arrow point?")).toBe(
+      "identity",
+    )
+    expect(questionDetail("Draw an arrow to show the threat.")).toBe("analysis")
+    expect(questionDetail("Circle the winning square.")).toBe("analysis")
+  })
+
+  test("checks arrows at the requested position and removes duplicate marks", () => {
+    const line = askLine({
+      label: "A",
+      kind: "best",
+      fen: SCHOLAR,
+      uci: ["h5f7"],
+      score: { mate: 1 },
+    })
+    const attack = { from: "f7", to: "e8" } as const
+    const move = { from: "h5", to: "f7" } as const
+    const arrows = [move, attack, attack, { from: "h1", to: "h7" }] as const
+    expect(askDiagram(line, 0, arrows, [])?.notes).toEqual([move])
+    expect(askDiagram(line, 1, arrows, ["f7", "f7"])?.notes).toEqual([
+      move,
+      attack,
+      { from: "f7", to: "f7" },
+    ])
+    expect(askDiagram(line, 2, [], [])).toBeNull()
+    const many = askDiagram(line, 1, [move, attack], ["a1", "b1", "c1", "d1", "e1"])
+    expect(many?.notes).toHaveLength(6)
   })
 })

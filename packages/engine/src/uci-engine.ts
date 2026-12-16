@@ -172,8 +172,8 @@ export class UciEngine {
 
   quit(): void {
     if (!this.transport) return
-    this.send("quit")
     const transport = this.transport
+    this.send("quit")
     this.transport = null
     setTimeout(() => transport.close(), 500)
   }

@@ -1,6 +1,7 @@
 import {
   type AskPosition,
   type AskUpdate,
+  askTranscript,
   type IrisMood,
   recentMoves,
   selectedPiece,
@@ -109,14 +110,14 @@ export function AskPanel({
   // biome-ignore lint/correctness/useExhaustiveDependencies: follows the answer as it grows
   useEffect(() => {
     if (open && turns.length) end.current?.scrollIntoView({ block: "end" })
-  }, [last?.update?.text, turns.length, at, open])
+  }, [last?.update?.parts, turns.length, at, open])
 
   async function ask(question: string) {
     if (busy || !question.trim()) return
     const index = turns.length
     const history = turns.flatMap((turn) =>
       turn.about === about && turn.update?.done
-        ? [{ question: turn.question, answer: turn.update.text }]
+        ? [{ question: turn.question, answer: askTranscript(turn.update.parts) }]
         : [],
     )
     const put = (patch: Partial<Turn>) =>
@@ -273,10 +274,9 @@ export function AskPanel({
                   <p role="alert" className="m-0 text-[15px] text-danger">
                     Sorry, I lost my train of thought. Ask me again?
                   </p>
-                ) : turn.update?.text ? (
+                ) : turn.update?.parts.length ? (
                   <AskAnswer
-                    text={turn.update.text}
-                    lines={turn.update.lines}
+                    parts={turn.update.parts}
                     streaming={!turn.update.done}
                     orientation={orientation}
                   />
