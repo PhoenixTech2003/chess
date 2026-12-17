@@ -266,7 +266,7 @@ export function PuzzleRunScreen({
   )
 
   return (
-    <div className="flex h-screen overflow-hidden pt-(--header)">
+    <div className="flex h-screen overflow-clip pt-(--header)">
       <AppHeader current="puzzles" />
       <main className="min-w-0 flex-1 px-[clamp(12px,1.8vw,36px)] py-3">
         <section

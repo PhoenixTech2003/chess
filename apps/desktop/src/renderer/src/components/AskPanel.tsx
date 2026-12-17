@@ -102,7 +102,8 @@ export function AskPanel({
   const turns = chats[at] ?? []
 
   useEffect(() => {
-    if (open) input.current?.focus()
+    // preventScroll: focusing would otherwise scroll the review page to bring the input in.
+    if (open) input.current?.focus({ preventScroll: true })
   }, [open])
 
   const last = turns.at(-1)

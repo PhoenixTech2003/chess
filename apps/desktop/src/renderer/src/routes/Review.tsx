@@ -403,7 +403,7 @@ function ReviewBody({
   }
 
   return (
-    <div className="flex h-screen overflow-hidden pt-(--header)">
+    <div className="flex h-screen overflow-clip pt-(--header)">
       <AppHeader current="games" />
       <main className="min-w-0 flex-1 px-[clamp(12px,1.8vw,36px)] py-3">
         <section aria-label="Board" className="flex h-full flex-col gap-2">
@@ -588,7 +588,7 @@ function ReviewBody({
 
       <aside
         aria-label={asking ? "Ask Iris" : "Review"}
-        className={`flex w-[clamp(360px,34vw,440px)] shrink-0 flex-col bg-panel px-7 pt-7 pb-6 ${asking ? "overflow-hidden" : "overflow-y-auto"}`}
+        className={`flex w-[clamp(360px,34vw,440px)] shrink-0 flex-col bg-panel px-7 pt-7 pb-6 ${asking ? "overflow-clip" : "overflow-y-auto"}`}
       >
         <AskPanel
           open={asking}
