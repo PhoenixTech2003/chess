@@ -128,7 +128,11 @@ export function LineBoard({
       <div inert className="overflow-hidden rounded-lg">
         {board}
       </div>
-      <p aria-live="polite" className="m-0 min-h-[2lh] px-1 text-[13px] leading-snug text-ink-soft">
+      {/* Anchor the absolute sr-only notes here so they can't extend the page beyond the chat. */}
+      <p
+        aria-live="polite"
+        className="relative m-0 min-h-[2lh] px-1 text-[13px] leading-snug text-ink-soft"
+      >
         {description}
       </p>
       <BoardSteps navigation={navigation} inlineTitle={title} />
