@@ -32,6 +32,8 @@ export type AskPosition = {
   thinking?: boolean
   recent?: { start: string; moves: string[] }
   rating?: MoveRating
+  /** The recommended alternative to the rated move, in UCI. */
+  reviewBest?: string
   arrow?: BoardNote | null
   notes?: readonly BoardNote[]
   exercise?: {
@@ -425,14 +427,44 @@ export function recentMoves(position: AskPosition): Move[] {
   return recent ? playLine(recent.start, recent.moves) : []
 }
 
+export function moveToImprove(input: AskPosition, moves = recentMoves(input)) {
+  if (input.rating !== "pointless" && input.rating !== "mistake" && input.rating !== "blunder")
+    return
+  // During play Iris's mark stays on the player's move through the computer's reply.
+  if (input.mode === "game") return moves.findLast((move) => move.color === input.you)
+  const last = moves.at(-1)
+  if (input.mode === "review" && (!input.you || last?.color === input.you)) return last
+}
+
+function asksForImprovement(input: AskInput, move: Move) {
+  const followUp = /^(?:and |but )?(?:why|how so|explain(?: that)?|show me)[?.!]*$/i
+  const question = followUp.test(input.question)
+    ? (input.history?.at(-1)?.question ?? input.question)
+    : input.question
+  if (/\b(reply|response|opponent|their|now|next|current position)\b/i.test(question)) return false
+  const side = /\b(white|black)\b/i.exec(question)?.[0]
+  if (side && side.toLowerCase() !== SIDE[move.color].toLowerCase()) return false
+  return (
+    (move.after === input.fen && asksAboutMove(question)) ||
+    /\b(best|better|instead|pointless|mistake|blunder|should i have|could i have|my (?:last )?move)\b/i.test(
+      question,
+    )
+  )
+}
+
 export function askAnalysis(input: AskInput) {
   const { fen, exercise, question } = input
   const moves = recentMoves(input)
+  const rated = moveToImprove(input, moves)
+  const aboutPiece = /\b(piece|select\w*|click\w*)\b/i.test(question)
+  if (rated && !aboutPiece && asksForImprovement(input, rated)) {
+    return { fen: rated.before, played: rated.lan, improve: true }
+  }
   const last =
     input.you && /\bmy (?:last )?move\b/i.test(question) && !exercise
       ? moves.findLast((move) => move.color === input.you)
       : moves.at(-1)
-  const previous = asksAboutMove(question) && !/\b(piece|select\w*|click\w*)\b/i.test(question)
+  const previous = asksAboutMove(question) && !aboutPiece
   if (
     exercise?.original &&
     (/\boriginal\b/i.test(question) || (previous && !exercise.attempt && !last))
@@ -551,17 +583,19 @@ export function askFacts(input: AskInput & { lines: readonly AskLine[] }): strin
   const { fen, lines } = input
   const analysis = lines.length ? askAnalysis(input) : { fen, played: null }
   const best = lines.filter((line) => line.kind === "best")
-  const focus = lines.filter((line) => line.kind !== "best")
+  const alternatives = best.map(describeLine)
+  const focus = lines.filter((line) => line.kind !== "best").map((line) => describeLine(line))
   const played = analysis.played && playLine(analysis.fen, [analysis.played])[0]
+  const recommended = analysis.improve && best[0]?.san[0]
   return [
-    "Current board:",
-    describePosition(fen),
+    analysis.fen === fen ? "Current board:" : "Position before the reviewed move:",
+    describePosition(analysis.fen),
     boardContext(input, questionDetail(input.question)),
-    analysis.fen !== fen && "Lines start before the reviewed move.",
     played &&
-      `Review ${SIDE[played.color]}’s ${played.san}. Give the verdict and best reply first.`,
-    ...focus.map((line) => describeLine(line)),
-    ...best.map((line, i) => describeLine(line, i)),
+      (recommended
+        ? `${SIDE[played.color]} played ${played.san}. Lead with ${recommended} instead and explain why it was better. Show that move first on the board. Use the opponent's reply only to explain the difference.`
+        : `Review ${SIDE[played.color]}’s ${played.san}. Give the verdict and best reply first.`),
+    ...(recommended ? alternatives.concat(focus) : focus.concat(alternatives)),
   ]
     .filter(Boolean)
     .join("\n")
@@ -570,7 +604,7 @@ export function askFacts(input: AskInput & { lines: readonly AskLine[] }): strin
 export const BOARD_SYSTEM = `You're Iris, a friendly chess coach. Answer only the question in 1–2 sentences using the current board and activity. Identify selections by color, piece and square. No strategy, solutions, engines or line labels.`
 
 export const ASK_SYSTEM = `You're Iris, a friendly chess coach. Answer directly in under 120 words. Use only the supplied board and lines. "This piece" means the selection. If unsure, say so. Never mention engines, numeric scores, line labels or tool syntax.
-Name the move and explain why. For a proposed or played move give its best reply, not an alternative first move. Only describe listed attacks and captures. An attack alone doesn't win material. Give exact moves for a mating threat.`
+Name the move and explain why. For a proposed move give its best reply. When asked what was better, explain the player's alternative first. Only describe listed attacks and captures. An attack alone doesn't win material. Give exact moves for a mating threat.`
 
 /** With the showBoard tool (DeepSeek), or without it: local Gemma can't stream a tool call. */
 export const ASK_BOARDS = {

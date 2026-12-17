@@ -3,6 +3,7 @@ import {
   type AskUpdate,
   askTranscript,
   type IrisMood,
+  moveToImprove,
   recentMoves,
   selectedPiece,
   type TrackedPiece,
@@ -81,10 +82,9 @@ export function AskPanel({
   const pieces = useMemo(() => trackPieces(board), [board])
   const piece = useMemo(() => selectedPiece({ fen, selected }), [fen, selected])
   const { recent } = position
-  const move = useMemo(
-    () => (recent ? recentMoves({ mode, fen, recent }).at(-1) : null),
-    [mode, fen, recent],
-  )
+  const moves = useMemo(() => recentMoves({ mode, fen, recent }), [mode, fen, recent])
+  const move = moves.at(-1)
+  const rated = moveToImprove(position, moves)
   const label = move
     ? `${move.before.split(" ")[5]}${move.color === "w" ? "." : "..."} ${move.san}`
     : null
@@ -154,12 +154,18 @@ export function AskPanel({
     ...(piece ? ["What can this piece do?"] : []),
     ...(exercise?.attempt ? ["Why was my last try wrong?"] : []),
     ...(exercise?.expected ? ["Can I have a hint?"] : []),
-    ...(mode === "retry" && exercise?.original
-      ? ["Why was my original move bad?"]
-      : move
-        ? [`Why was ${label} good or bad?`]
-        : []),
-    "What's the best move here, and why?",
+    ...(rated
+      ? [
+          `Why was ${rated.san} ${position.rating === "pointless" ? "pointless" : `a ${position.rating}`}?`,
+        ]
+      : mode === "retry" && exercise?.original
+        ? ["Why was my original move bad?"]
+        : move
+          ? [`Why was ${label} good or bad?`]
+          : []),
+    rated
+      ? `What was the best move instead of ${rated.san}, and why?`
+      : "What's the best move here, and why?",
     "Is there a checkmate?",
     "What is the threat?",
   ]

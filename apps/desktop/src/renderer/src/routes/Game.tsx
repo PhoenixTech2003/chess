@@ -211,6 +211,7 @@ export function GameScreen({ setup }: { setup: GameSetup }) {
             selected,
             arrow: live ? coach.arrow : null,
             rating: live ? coach.mark?.rating : undefined,
+            reviewBest: live ? coach.mark?.best : undefined,
           }}
           mood={coach.mood}
           navigation={{ at: ply, total: length, go: seek }}

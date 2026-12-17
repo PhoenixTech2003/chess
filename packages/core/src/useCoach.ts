@@ -47,7 +47,7 @@ export type CoachState = {
   /** Her line is still arriving. */
   streaming: boolean
   arrow: { from: Square; to: Square } | null
-  mark: { square: Square; rating: MoveRating } | null
+  mark: { square: Square; rating: MoveRating; best?: string } | null
   /** Everything she has said this game, oldest first. Taking a move back drops what followed. */
   history: CoachRemark[]
 }
@@ -185,7 +185,13 @@ export function useCoach(input: {
         pending: speaks,
         streaming: false,
         arrow,
-        mark: marked ? { square: move.to, rating: review.rating } : null,
+        mark: marked
+          ? {
+              square: move.to,
+              rating: review.rating,
+              best: wrong ? (before.bestMove ?? undefined) : undefined,
+            }
+          : null,
       })
       if (!speaks) return
 

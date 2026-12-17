@@ -616,6 +616,7 @@ function ReviewBody({
                   orientation: player ?? "w",
                   selected,
                   rating: reviewed?.rating,
+                  reviewBest: canTry ? (reviewed?.best ?? undefined) : undefined,
                   arrow,
                 }
           }

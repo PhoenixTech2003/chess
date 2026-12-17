@@ -164,6 +164,55 @@ describe("asksAboutMove", () => {
 })
 
 describe("live board context", () => {
+  test("best-move questions revisit the player's decision even after a reply", () => {
+    const start = new Chess().fen()
+    const moves = playLine(start, ["e2e4", "f7f6", "d2d4"])
+    const before = askBoard(start, moves, 1).fen
+    const input = {
+      ...askBoard(start, moves),
+      mode: "game",
+      you: "b",
+      rating: "pointless",
+    } as const
+    for (const question of [
+      "What's the best move here, and why?",
+      "Why was that pointless?",
+      "What should I have done?",
+    ]) {
+      expect(askAnalysis({ ...input, question })).toMatchObject({
+        fen: before,
+        played: "f7f6",
+        improve: true,
+      })
+    }
+    expect(
+      askAnalysis({
+        ...input,
+        question: "Why?",
+        history: [{ question: "What was better?", answer: "Play e5." }],
+      }).fen,
+    ).toBe(before)
+    expect(askAnalysis({ ...input, question: "What's best now?" }).fen).toBe(input.fen)
+  })
+
+  test("an opponent's mistake and explicit reply questions stay on the displayed board", () => {
+    const input = {
+      ...askBoard(SCHOLAR, playLine(SCHOLAR, ["c4f7"])),
+      mode: "review",
+      rating: "mistake",
+      you: "w",
+    } as const
+    for (const question of [
+      "What is Black's best move?",
+      "What's the best reply?",
+      "What is the threat?",
+      "What's best for this piece?",
+    ]) {
+      expect(askAnalysis({ ...input, question }).fen).toBe(input.fen)
+    }
+    expect(askAnalysis({ ...input, you: "b", question: "What's best here?" }).fen).toBe(input.fen)
+  })
+
   test("a replay sees only moves through its cursor, even after a reply", () => {
     const fen = new Chess().fen()
     const moves = playLine(fen, ["e2e4", "e7e5", "g1f3"])

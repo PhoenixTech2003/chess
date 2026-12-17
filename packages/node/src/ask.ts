@@ -18,6 +18,7 @@ import {
   describePosition,
   explainBest,
   moveInQuestion,
+  moveToImprove,
   moveWords,
   playLine,
   questionDetail,
@@ -52,6 +53,7 @@ const question = z.object({
   replay: z.boolean().optional(),
   thinking: z.boolean().optional(),
   rating: z.enum(["best", "good", "pointless", "mistake", "blunder"]).optional(),
+  reviewBest: uci.optional(),
   recent: z.object({ start: fen, moves: z.array(uci).max(8) }).optional(),
   arrow: note.nullish(),
   notes: z.array(note).max(64).optional(),
@@ -95,6 +97,10 @@ export function parseAskInput(value: unknown): AskInput | null {
         return null
     }
     if (input.selected && !selectedPiece(input)) return null
+    if (input.reviewBest) {
+      const move = moveToImprove(input)
+      if (!move || !playLine(move.before, [input.reviewBest]).length) return null
+    }
     if (
       input.exercise?.original &&
       !playLine(input.recent?.start ?? input.fen, [input.exercise.original]).length
@@ -123,31 +129,35 @@ const MATE = /\bmate\b|\bcheckmate/i
 /** Runs Stockfish for a question and gathers the lines the answer may talk about. */
 export async function linesFor(input: AskInput, search: SearchLines): Promise<AskLine[]> {
   const { question } = input
-  const { fen, played } = askAnalysis(input)
+  const { fen, played, improve } = askAnalysis(input)
   const movetime = MATE.test(question) ? 2500 : 1200
   const best = await search(fen, 3, movetime)
-  const lines: AskLine[] = best.map((found, i) =>
+  // Compare the move Iris marked with the move played, even if this search ranks them differently.
+  const recommended = improve ? input.reviewBest : undefined
+  const candidates = recommended ? best.filter((found) => found.pv[0] === recommended) : best
+  const lines: AskLine[] = candidates.map((found, i) =>
     askLine({ label: LABELS[i] ?? "?", kind: "best", fen, uci: found.pv, score: found.score }),
   )
   const covered = (uci: string) => lines.some((line) => line.uci[0] === uci)
 
-  const after = async (kind: "played" | "asked" | "solution", uci: string) => {
-    const movedFen = playLine(fen, [uci])[0]?.after ?? fen
-    const [reply] = await search(movedFen, 1, 800)
+  const after = async (kind: "best" | "played" | "asked" | "solution", uci: string) => {
+    const move = playLine(fen, [uci])[0]
+    if (!move) return
+    const mate = move.san.endsWith("#")
+    const [reply] = mate ? [] : await search(move.after, 1, 800)
     lines.push(
       askLine({
         label: LABELS[lines.length] ?? "?",
         kind,
         fen,
         uci: [uci, ...(reply?.pv ?? [])],
-        score: reply?.score ?? { cp: 0 },
-        scoredFen: movedFen,
+        score: mate ? { mate: 1 } : (reply?.score ?? { cp: 0 }),
+        scoredFen: mate ? fen : move.after,
       }),
     )
   }
-  if (played && playLine(fen, [played]).length && !covered(played)) {
-    await after("played", played)
-  }
+  if (recommended && !covered(recommended)) await after("best", recommended)
+  if (played && !covered(played)) await after("played", played)
   const expected = input.exercise?.expected
   if (expected && fen === input.fen && !covered(expected)) await after("solution", expected)
   const drawn = input.notes?.findLast((note) => note.from !== note.to)
@@ -255,6 +265,8 @@ export async function answerQuestion(
   const detail = questionDetail(input.question)
   const factual = detail !== "analysis"
   const lines = factual ? [] : await linesFor(input, input.search)
+  const recommended = !factual && askAnalysis(input).improve ? lines[0] : undefined
+  const focus = recommended ?? lines.find((line) => line.kind !== "best") ?? lines[0]
   const check = answerChecker(input, lines)
   const prompt = askPrompt(askFacts({ ...input, lines }), input.question, input.history)
   const tools = boardTools(lines, input.question)
@@ -273,12 +285,11 @@ export async function answerQuestion(
   const { parts = [], dropped = 0, raw = "" } = answer ?? {}
   if (parts.length) return { parts, lines, done: true, dropped, raw }
 
-  const best = lines.find((line) => line.kind !== "best") ?? lines[0]
   const text = factual
     ? `${boardContext(input, detail)}\n${describePosition(input.fen).split("\n")[0]}`
-    : (keyMove(best) ?? "There's no legal move here.")
+    : (keyMove(focus) ?? "There's no legal move here.")
   const written: AskPart[] = [{ text }]
-  if (best?.uci.length) written.push({ line: best, step: 0, notes: [] })
+  if (focus?.uci.length) written.push({ line: focus, step: 0, notes: [] })
   return { parts: written, lines, done: true, dropped, raw }
 
   async function generate(
@@ -388,11 +399,13 @@ export async function answerQuestion(
       clearTimeout(timer)
       controller.abort()
     }
-    // Without the tool, the boards are the lines the answer named, after its words.
+    // "Instead of X, play Y" mentions the mistake first. Show the recommendation first.
     if (!useTools && !factual && parts.length) {
       const named = namedLines(askTranscript(parts), lines)
-      const focus = lines.find((line) => line.kind !== "best") ?? lines[0]
-      for (const line of named.length ? named : focus?.uci.length ? [focus] : [])
+      const boards = recommended
+        ? [recommended, ...named.filter((line) => line !== recommended)].slice(0, 2)
+        : named
+      for (const line of boards.length ? boards : focus?.uci.length ? [focus] : [])
         parts = [...parts, { line, step: 0, notes: [] }]
       if (parts.some((part) => "line" in part)) update()
     }

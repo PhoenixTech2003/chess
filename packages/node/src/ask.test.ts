@@ -12,6 +12,14 @@ import { MockLanguageModelV4, simulateReadableStream } from "ai/test"
 import { answerQuestion, linesFor, namedLines, parseAskInput } from "./ask"
 
 const fen = "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4"
+const missedMate: AskInput = {
+  mode: "review",
+  ...askBoard(fen, playLine(fen, ["c4f7"])),
+  you: "w",
+  rating: "blunder",
+  reviewBest: "h5f7",
+  question: "What's the best move here, and why?",
+}
 const retry: AskInput = {
   mode: "retry",
   fen,
@@ -25,6 +33,11 @@ const noSearch = async () => {
 }
 
 describe("Ask Iris IPC", () => {
+  test("checks the review recommendation before the blunder", () => {
+    expect(parseAskInput(missedMate)).toEqual(missedMate)
+    expect(parseAskInput({ ...missedMate, reviewBest: "e8e7" })).toBeNull()
+  })
+
   test("keeps the displayed retry and validates the moves separately", () => {
     expect(parseAskInput(retry)).toEqual(retry)
     expect(parseAskInput({ ...retry, selected: "a9" })).toBeNull()
@@ -48,6 +61,43 @@ describe("Ask Iris IPC", () => {
 })
 
 describe("Ask Iris analysis", () => {
+  test("explains the missed mate from the player's turn and shows it first", async () => {
+    const searched: string[] = []
+    const answer = await answerQuestion({
+      ...missedMate,
+      model: null,
+      search: async (start) => {
+        searched.push(start)
+        return start === fen
+          ? [{ pv: ["h5f7"], score: { mate: 1 } }]
+          : [{ pv: ["e8e7"], score: { cp: 100 } }]
+      },
+    })
+    expect(searched).toEqual([fen, missedMate.fen])
+    expect(answer.parts[1]).toMatchObject({ line: { fen, san: ["Qxf7#"] }, step: 0 })
+    const facts = askFacts({ ...missedMate, lines: answer.lines })
+    expect(facts).toContain("White is to move.")
+    expect(facts).toContain("White played Bxf7+. Lead with Qxf7#")
+    expect(facts).toContain("Best reply to Bxf7+")
+    expect(facts).not.toContain("best reply first")
+  })
+
+  test("keeps the review's recommendation when the chat search prefers another move", async () => {
+    const input: AskInput = {
+      ...missedMate,
+      ...askBoard(fen, playLine(fen, ["g1f3"])),
+      reviewBest: "c4f7",
+      question: "What was the best move instead of Nf3, and why?",
+    }
+    const lines = await linesFor(input, async (start) =>
+      start === fen
+        ? [{ pv: ["h5f7"], score: { mate: 1 } }]
+        : [{ pv: ["e8e7"], score: { cp: 100 } }],
+    )
+    expect(lines[0]).toMatchObject({ kind: "best", fen, san: ["Bxf7+", "Ke7"] })
+    expect(lines[1]).toMatchObject({ kind: "played", fen, san: ["Nf3", "Ke7"] })
+  })
+
   test("keeps simple questions and hints free of solution boards", async () => {
     for (const question of [retry.question, "Can I have a hint?"]) {
       const answer = await answerQuestion({ ...retry, question, model: null, search: noSearch })
@@ -267,6 +317,19 @@ describe("showBoard streaming", () => {
 })
 
 describe("Ask Iris fallback", () => {
+  test("shows the improvement first even when Iris names the blunder first", async () => {
+    const answer = await answerQuestion({
+      ...missedMate,
+      model: reply("Instead of Bxf7+, play Qxf7# for checkmate."),
+      local: true,
+      search: async (start) => (start === fen ? search() : [{ pv: ["e8e7"], score: { cp: 100 } }]),
+    })
+    expect(answer.parts.slice(1)).toMatchObject([
+      { line: { san: ["Qxf7#"] } },
+      { line: { san: ["Bxf7+", "Ke7"] } },
+    ])
+  })
+
   test("a call with too many marks still shows its board", async () => {
     const arrows = [...Array(5)].map(() => ({ from: "h5", to: "f7" }))
     const highlights = ["a1", "b1", "c1", "d1", "e1", "f1"]
