@@ -1,5 +1,6 @@
 import type { EngineScore } from "@chess/engine"
 import {
+  ASK_BOARDS,
   ASK_SYSTEM,
   type AskInput,
   type AskLine,
@@ -11,6 +12,7 @@ import {
   askFacts,
   askLine,
   askPrompt,
+  askTranscript,
   BOARD_SYSTEM,
   boardContext,
   describePosition,
@@ -25,7 +27,7 @@ import {
   splitSentences,
   threatFen,
 } from "@chess/game"
-import { type LanguageModel, streamText, tool } from "ai"
+import { type LanguageModel, parsePartialJson, streamText, tool } from "ai"
 import { z } from "zod"
 
 type ProviderOptions = Parameters<typeof streamText>[0]["providerOptions"]
@@ -193,7 +195,7 @@ function boardTools(lines: AskLine[], question: string) {
   const board = z.object({
     line: z.enum(labels),
     step: z.int().min(0).describe("Moves played (0 shows first move)."),
-    explanation: z.string().max(800).describe("Name the move and explain why."),
+    explanation: z.string().max(800).optional().describe("Leave out if you already explained."),
     // Small models overdo the marks; askDiagram keeps the first few that hold up.
     arrows: z.array(note).describe("Up to 3 arrows."),
     highlights: z.array(square).describe("Up to 4 squares."),
@@ -207,12 +209,34 @@ function boardTools(lines: AskLine[], question: string) {
   }
 }
 
+/**
+ * The lines an answer is about, in the order it first names their moves: at most two, and
+ * never one that starts with a move the first already plays (that's its continuation).
+ */
+export function namedLines(text: string, lines: readonly AskLine[]): AskLine[] {
+  const at = (san: string) => {
+    const move = san.replace(/[+#]$/, "")
+    return text.search(new RegExp(`(?<![\\w-])${move}(?![\\w-])`))
+  }
+  const named = lines
+    .map((line) => ({ line, at: line.san[0] ? at(line.san[0]) : -1 }))
+    .filter((found) => found.at >= 0)
+    // Earliest mention first; on a tie the move asked about or played beats the top lines.
+    .sort((a, b) => a.at - b.at || Number(a.line.kind === "best") - Number(b.line.kind === "best"))
+    .map((found) => found.line)
+  const first = named[0]
+  const second = named.find((line) => line.san[0] && !first?.san.includes(line.san[0]))
+  return first ? (second ? [first, second] : [first]) : []
+}
+
 // The evaluation script also checks the original words against all candidate lines.
 type Answer = AskUpdate & { lines: AskLine[]; raw?: string }
 
 export async function answerQuestion(
   input: AskInput & {
     model: LanguageModel | null
+    /** The model is local Gemma: its server only answers a tool call once it's whole. */
+    local?: boolean
     fallbackModel?: () => Promise<LanguageModel | null>
     search: SearchLines
     providerOptions?: ProviderOptions
@@ -236,11 +260,13 @@ export async function answerQuestion(
   const tools = boardTools(lines, input.question)
 
   // Reuse the position and searches, but never mix two models' streamed answers.
-  let answer = input.model && (await generate(input.model, input.providerOptions, input.timeoutMs))
+  let answer =
+    input.model &&
+    (await generate(input.model, !input.local, input.providerOptions, input.timeoutMs))
   if (!answer?.complete && input.fallbackModel) {
     const model = await input.fallbackModel()
     if (model) {
-      const local = await generate(model)
+      const local = await generate(model, false)
       if (local.parts.length || !answer?.parts.length) answer = local
     }
   }
@@ -257,6 +283,7 @@ export async function answerQuestion(
 
   async function generate(
     model: LanguageModel,
+    useTools: boolean,
     providerOptions?: ProviderOptions,
     timeoutMs = 90_000,
   ) {
@@ -267,6 +294,9 @@ export async function answerQuestion(
     const update = () => onUpdate({ parts, done: false, dropped })
     update()
     const shown = new Set<string>()
+    // A board's explanation shown so far, by tool call: small models are slow, so its finished
+    // sentences appear while the call is still arriving and the board follows when it's done.
+    const calls = new Map<string, { json: string; said: string }>()
     let pending = ""
     function take(delta: string, done: boolean) {
       raw += delta
@@ -287,9 +317,11 @@ export async function answerQuestion(
     try {
       const result = streamText({
         model,
-        system: factual ? BOARD_SYSTEM : ASK_SYSTEM,
+        system: factual
+          ? BOARD_SYSTEM
+          : `${ASK_SYSTEM}\n${tools && useTools ? ASK_BOARDS.tool : ASK_BOARDS.words}`,
         prompt,
-        tools,
+        tools: useTools ? tools : undefined,
         maxOutputTokens: factual ? 150 : 600,
         temperature: 0.2,
         providerOptions,
@@ -299,10 +331,34 @@ export async function answerQuestion(
       for await (const event of result.fullStream) {
         const before = parts
         if (event.type === "text-delta") take(event.text, false)
+        if (event.type === "tool-input-start" && event.toolName === "showBoard") {
+          take("", true)
+          calls.set(event.id, { json: "", said: "" })
+        }
+        const call = event.type === "tool-input-delta" ? calls.get(event.id) : undefined
+        if (event.type === "tool-input-delta" && call) {
+          call.json += event.delta
+          const { value } = await parsePartialJson(call.json)
+          const board = value && typeof value === "object" && !Array.isArray(value) ? value : {}
+          const line = "line" in board ? board.line : undefined
+          const explanation = "explanation" in board ? board.explanation : undefined
+          if (
+            typeof line === "string" &&
+            typeof explanation === "string" &&
+            !shown.has(line) &&
+            lines.some((candidate) => candidate.label === line && candidate.uci.length)
+          ) {
+            const whole = splitSentences(explanation, false).whole.join("")
+            if (whole.length > call.said.length) {
+              take((raw && !call.said ? "\n" : "") + whole.slice(call.said.length), false)
+              call.said = whole
+            }
+          }
+        }
         if (event.type === "tool-call" && !event.dynamic && event.toolName === "showBoard") {
           for (const board of [event.input, event.input.comparison]) {
             if (!board || shown.has(board.line) || shown.size >= 2) continue
-            const { line, step, arrows, highlights, explanation } = board
+            const { line, step, arrows, highlights, explanation = "" } = board
             const found = lines.find((candidate) => candidate.label === line)
             if (!found) continue
             const diagram = askDiagram(found, step, arrows, highlights)
@@ -311,7 +367,10 @@ export async function answerQuestion(
             take("", true)
             const previous = parts.at(-1)
             const intro = previous && "text" in previous ? previous.text.trim() : ""
-            if (!intro.endsWith(explanation.trim())) take((raw ? "\n" : "") + explanation, true)
+            const said = board === event.input ? calls.get(event.toolCallId)?.said : undefined
+            if (said) take(explanation.slice(said.length), true)
+            else if (!intro.endsWith(explanation.trim()))
+              take((raw ? "\n" : "") + explanation, true)
             const last = parts.at(-1)
             if (!last || !("text" in last)) parts = [...parts, { text: keyMove(found) ?? "" }]
             parts = [...parts, diagram]
@@ -328,6 +387,14 @@ export async function answerQuestion(
     } finally {
       clearTimeout(timer)
       controller.abort()
+    }
+    // Without the tool, the boards are the lines the answer named, after its words.
+    if (!useTools && !factual && parts.length) {
+      const named = namedLines(askTranscript(parts), lines)
+      const focus = lines.find((line) => line.kind !== "best") ?? lines[0]
+      for (const line of named.length ? named : focus?.uci.length ? [focus] : [])
+        parts = [...parts, { line, step: 0, notes: [] }]
+      if (parts.some((part) => "line" in part)) update()
     }
     return { parts, dropped, raw, complete: complete && parts.length > 0 }
   }

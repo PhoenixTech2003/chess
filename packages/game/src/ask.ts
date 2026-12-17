@@ -570,8 +570,14 @@ export function askFacts(input: AskInput & { lines: readonly AskLine[] }): strin
 export const BOARD_SYSTEM = `You're Iris, a friendly chess coach. Answer only the question in 1–2 sentences using the current board and activity. Identify selections by color, piece and square. No strategy, solutions, engines or line labels.`
 
 export const ASK_SYSTEM = `You're Iris, a friendly chess coach. Answer directly in under 120 words. Use only the supplied board and lines. "This piece" means the selection. If unsure, say so. Never mention engines, numeric scores, line labels or tool syntax.
-Name the move and explain why. For a proposed or played move give its best reply, not an alternative first move. Only describe listed attacks and captures. An attack alone doesn't win material. Give exact moves for a mating threat.
-Use showBoard for concrete moves, tactics or requested diagrams. Put each explanation in the tool. Use words alone for general questions.`
+Name the move and explain why. For a proposed or played move give its best reply, not an alternative first move. Only describe listed attacks and captures. An attack alone doesn't win material. Give exact moves for a mating threat.`
+
+/** With the showBoard tool (DeepSeek), or without it: local Gemma can't stream a tool call. */
+export const ASK_BOARDS = {
+  tool: "Use showBoard for concrete moves, tactics or requested diagrams: first explain in plain words, then call showBoard. Use words alone for general questions.",
+  words:
+    "Write each move you recommend in notation, like (Nxe5): a board of that line is shown after your answer.",
+}
 
 /** The prompt for one question: the facts, the last turns of the chat, then the question. */
 export function askPrompt(facts: string, question: string, history: readonly AskTurn[] = []) {
@@ -648,8 +654,9 @@ function truths(position: AskPosition, lines: readonly AskLine[]) {
 /** What's wrong with one sentence of an answer, judged by the facts; empty when it holds up. */
 function checkSentence(sentence: string, facts: ReturnType<typeof truths>): string[] {
   const problems: string[] = []
-  if (/showBoard|<\||\[[A-Z]\]/.test(sentence))
+  if (/showBoard|<\||\[[A-Z]\]|\bline [A-Z]\b|\b(?:provided|given|listed) lines\b/i.test(sentence))
     problems.push("includes tool syntax or a line label")
+  if (/^\s*\([^()\s]+\)\s*$/.test(sentence)) problems.push("a bare move in brackets")
   if (ENGINE.test(sentence)) problems.push("talks about the engine")
   if (NUMBER_SCORE.test(sentence)) problems.push("gives a score as a number")
   for (const [square] of sentence.matchAll(SQUARE)) {

@@ -245,7 +245,7 @@ export function createCoach(options: { dataDir: string; settings: () => Promise<
           timeoutMs: 12_000,
           fallbackModel: () => localModel(settings),
         }
-      : { model: await localModel(settings) }
+      : { model: await localModel(settings), local: true }
     const {
       raw: _raw,
       lines: _lines,

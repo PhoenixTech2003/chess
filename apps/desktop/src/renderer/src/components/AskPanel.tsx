@@ -98,7 +98,7 @@ export function AskPanel({
   const about = [activity, label && `after ${label}`, piece?.name].filter(Boolean).join(" · ")
   const [text, setText] = useState("")
   const input = useRef<HTMLInputElement>(null)
-  const end = useRef<HTMLDivElement>(null)
+  const chat = useRef<HTMLDivElement>(null)
   const turns = chats[at] ?? []
 
   useEffect(() => {
@@ -109,7 +109,9 @@ export function AskPanel({
   const busy = !!last && !last.failed && !last.update?.done
   // biome-ignore lint/correctness/useExhaustiveDependencies: follows the answer as it grows
   useEffect(() => {
-    if (open && turns.length) end.current?.scrollIntoView({ block: "end" })
+    // Only the chat scrolls: scrollIntoView would also drag the page behind it.
+    const list = chat.current
+    if (open && turns.length && list) list.scrollTop = list.scrollHeight
   }, [last?.update?.parts, turns.length, at, open])
 
   async function ask(question: string) {
@@ -241,7 +243,7 @@ export function AskPanel({
           </BoardDialog>
         </div>
       )}
-      <div className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2 [scrollbar-width:thin]">
+      <div ref={chat} className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2 [scrollbar-width:thin]">
         {turns.length === 0 ? (
           <div className="flex flex-col gap-4 pt-2">
             <p className="m-0 text-[15px] leading-[1.45] text-ink-soft">
@@ -289,7 +291,6 @@ export function AskPanel({
             ))}
           </ol>
         )}
-        <div ref={end} />
       </div>
       <form
         className="shrink-0"

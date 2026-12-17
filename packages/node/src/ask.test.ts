@@ -1,7 +1,15 @@
 import { describe, expect, test } from "bun:test"
-import { type AskInput, askBoard, askFacts, askTranscript, playLine } from "@chess/game"
+import {
+  type AskInput,
+  type AskUpdate,
+  askBoard,
+  askFacts,
+  askLine,
+  askTranscript,
+  playLine,
+} from "@chess/game"
 import { MockLanguageModelV4, simulateReadableStream } from "ai/test"
-import { answerQuestion, linesFor, parseAskInput } from "./ask"
+import { answerQuestion, linesFor, namedLines, parseAskInput } from "./ask"
 
 const fen = "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4"
 const retry: AskInput = {
@@ -110,7 +118,13 @@ function reply(...parts: (string | object)[]) {
         { type: "text-delta", id, delta: part },
         { type: "text-end", id },
       ] as const
+    const json = JSON.stringify(part)
+    const half = json.indexOf(". ") + 2
     return [
+      { type: "tool-input-start", id, toolName: "showBoard" },
+      { type: "tool-input-delta", id, delta: json.slice(0, half) },
+      { type: "tool-input-delta", id, delta: json.slice(half) },
+      { type: "tool-input-end", id },
       {
         type: "tool-call",
         toolCallId: id,
@@ -236,6 +250,22 @@ describe("showBoard", () => {
   })
 })
 
+describe("showBoard streaming", () => {
+  test("explanation sentences appear before the board and only once", async () => {
+    const explanation = "The queen takes on f7. That is checkmate."
+    const updates: AskUpdate[] = []
+    const answer = await answerQuestion(
+      { ...analysis, search, model: reply({ ...mate, explanation }) },
+      (update) => updates.push(update),
+    )
+    const early = updates.find(
+      (update) => update.parts.length && !update.parts.some((p) => "line" in p),
+    )
+    expect(early?.parts).toEqual([{ text: "The queen takes on f7. " }])
+    expect(answer.parts).toMatchObject([{ text: explanation }, { line: answer.lines[0], step: 1 }])
+  })
+})
+
 describe("Ask Iris fallback", () => {
   test("a call with too many marks still shows its board", async () => {
     const arrows = [...Array(5)].map(() => ({ from: "h5", to: "f7" }))
@@ -261,9 +291,10 @@ describe("Ask Iris fallback", () => {
     expect(askTranscript(answer.parts)).toContain("the best reply is")
   })
 
-  test("reuses the search and board tool after the first model gives only rejected text", async () => {
+  test("the local fallback reuses the search and writes words, then the named board", async () => {
     const remote = reply("The rook on h5 wins.")
-    const local = reply(mate)
+    const words = "The bishop takes on f7 (Bxf7+), but the queen mates (Qxf7#)."
+    const local = reply(words)
     let searches = 0
     const answer = await answerQuestion({
       ...analysis,
@@ -276,12 +307,26 @@ describe("Ask Iris fallback", () => {
       },
     })
     expect(searches).toBe(1)
-    expect(local.doStreamCalls[0]?.prompt).toEqual(remote.doStreamCalls[0]?.prompt)
-    expect(local.doStreamCalls[0]?.tools).toEqual(remote.doStreamCalls[0]?.tools)
+    expect(remote.doStreamCalls[0]?.tools).toHaveLength(1)
+    expect(local.doStreamCalls[0]?.tools).toBeUndefined()
     expect(local.doStreamCalls[0]?.providerOptions?.deepseek).toBeUndefined()
-    expect(answer.parts[1]).toMatchObject({ line: answer.lines[0], step: 1 })
-    expect(answer.raw).toBe(mate.explanation)
+    // Boards follow the words, in the order Iris named them.
+    expect(answer.parts).toMatchObject([
+      { text: words },
+      { line: answer.lines[1], step: 0 },
+      { line: answer.lines[0], step: 0 },
+    ])
     expect(answer.dropped).toBe(0)
+  })
+
+  test("local Gemma never gets the tool, even as the first model", async () => {
+    const model = reply("Take with the queen.")
+    const answer = await answerQuestion({ ...analysis, model, local: true, search })
+    expect(model.doStreamCalls[0]?.tools).toBeUndefined()
+    expect(answer.parts).toMatchObject([
+      { text: "Take with the queen." },
+      { line: answer.lines[0] },
+    ])
   })
 
   test("a successful answer never starts the local model", async () => {
@@ -305,5 +350,21 @@ describe("Ask Iris fallback", () => {
     })
     expect(askTranscript(answer.parts)).toContain("The key move")
     expect(answer.parts[1]).toMatchObject({ line: answer.lines[0] })
+  })
+})
+
+describe("namedLines", () => {
+  const start = "r1bqkbnr/pppp1ppp/8/4p3/2BnP3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4"
+  const line = (label: string, kind: "best" | "asked", uci: string[]) =>
+    askLine({ label, kind, fen: start, uci, score: { cp: 0 } })
+  const best = line("A", "best", ["f3d4", "e5d4"])
+  const castle = line("B", "best", ["e1g1", "d4f3"])
+  const asked = line("C", "asked", ["f3e5", "d8g5", "e1g1", "g5e5"])
+
+  test("orders boards by first mention and skips continuations", () => {
+    const lines = [best, castle, asked]
+    expect(namedLines("Nxe5. Black replies with Qg5. Then O-O Qxe5.", lines)).toEqual([asked])
+    expect(namedLines("Nxe5 loses a pawn; Nxd4 was better.", lines)).toEqual([asked, best])
+    expect(namedLines("Bxf7+ is tempting.", lines)).toEqual([])
   })
 })

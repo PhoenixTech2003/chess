@@ -181,6 +181,7 @@ for (const test of CASES) {
   const result = await answerQuestion({
     ...input,
     model,
+    local: which !== "deepseek",
     providerOptions: which === "deepseek" ? { deepseek: { thinking: { type: "disabled" } } } : {},
     search: async (fen, count, movetimeMs) => {
       await engine.newGame()
